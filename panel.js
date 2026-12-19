@@ -1,3 +1,16 @@
+import { icon, artwork } from "./art.js";
+import { renderLibrary } from "./library.js";
+import { renderPlaying, renderPlaybackSettings } from "./playback.js";
+import { following, editFollow, downloads, compareSources } from "./insights.js";
+import {
+  follows,
+  matchFollow,
+  adjustedPage,
+  afterPlay,
+  upcoming,
+  joinSuggestion,
+  strongMatch,
+} from "./follow.js";
 import {
   element as el,
   sources,
@@ -9,7 +22,6 @@ import {
   suggest,
   rpc,
   safeId,
-  decodeFile,
   clock,
   filters,
   preferences,
@@ -48,19 +60,75 @@ export function createPanel({ send, status, popup, close }) {
   const logo = el("img");
   logo.src = chrome.runtime.getURL("icons/48.png");
   logo.alt = "";
+  const tool = (label, name, fn) => {
+    const b = button("", fn, "round");
+    b.append(icon(name));
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    return b;
+  };
+  const queue = tool("下载任务", "downloads", () => openPage(downloads));
+  const savedShows = tool("我的追剧", "follow", () => openPage((ui) => following(ui, episodes)));
   const header = line(
     logo,
     el("h1", "", "弹幕嫁接"),
     el("small", "brand", "v" + chrome.runtime.getManifest().version),
-    button("×", close, "close"),
+    savedShows,
+    queue,
+    tool("关闭", "close", close),
   );
   const nav = el("nav"),
     body = el("section"),
     toast = el("output");
-  panel.append(header, nav, body, toast);
-  root.append(style, panel);
+  header.classList.add("topbar");
+  toast.setAttribute("role", "status");
+  const activity = button("", () => queue.click(), "activity");
+  activity.hidden = true;
+  panel.append(header, nav, activity, body, toast);
+  const check = async () => {
+    if (!host.isConnected || !chrome.runtime?.id) return;
+    try {
+      const jobs = await rpc("progress");
+      const job = jobs.find((j) => j.state === "loading");
+      queue.classList.toggle("working", !!job);
+      queue.title = job
+        ? (job.total ? job.done + "/" + job.total + " 段 · " : "") +
+          count(job.count) +
+          " 条 · 查看下载"
+        : "下载任务";
+      if (job && toast.textContent.startsWith("正在获取"))
+        toast.textContent = "正在获取 · " + queue.title;
+      const note = job
+        ? job.total
+          ? "已获取 " + job.done + "/" + job.total + " 段 · " + count(job.count) + " 条"
+          : "正在连接 " + sources[job.source]
+        : "";
+      activity.hidden = !note;
+      if (note && activity.textContent !== note) activity.textContent = note;
+      setTimeout(check, job ? 650 : 2200);
+    } catch {}
+  };
+  setTimeout(check, 400);
+  root.append(style);
+  for (const css of ["library.css", "playback.css"]) {
+    const sheet = style.cloneNode();
+    sheet.href = chrome.runtime.getURL(css);
+    root.append(sheet);
+  }
+  // Avoid a jump in button positions while the isolated panel styles load.
+  panel.hidden = true;
+  const styled = Promise.all(
+    [...root.querySelectorAll("link")].map(
+      (sheet) =>
+        new Promise((resolve) => {
+          if (sheet.sheet) resolve();
+          else sheet.onload = sheet.onerror = resolve;
+        }),
+    ),
+  );
+  root.append(panel);
   let discovered = false,
-    view = 0,
+    view = status?.playing ? 2 : 0,
     epoch = 0,
     source = "iqiyi",
     comparison = false,
@@ -89,18 +157,56 @@ export function createPanel({ send, status, popup, close }) {
     notice("已装填 " + count(result.n) + " 条弹幕");
     if (!popup) setTimeout(close, 600);
   });
+  function context(ticket) {
+    return {
+      ticket,
+      active: () => ticket === epoch,
+      host,
+      body,
+      display,
+      notice,
+      route,
+      guard,
+      use,
+      send,
+      status,
+      button,
+      line,
+      input,
+      tile,
+      count,
+      el,
+      prefs,
+      back: () => route(view),
+    };
+  }
+  function openPage(renderer) {
+    body.scrollTop = 0;
+    body.dataset.page = "sub";
+    guard(renderer)(context(++epoch));
+  }
   async function route(i) {
     view = i;
     const ticket = ++epoch;
     body.scrollTop = 0;
-    nav.replaceChildren(...tabs.map((t, j) => button(t, () => route(j), j === i ? "on" : "")));
+    body.dataset.page = i;
+    nav.replaceChildren(
+      ...tabs.map((t, j) => {
+        const b = button(t, () => route(j), j === i ? "on" : "");
+        b.prepend(icon(["search", "archive", "play", "tune"][j]));
+        b.setAttribute("aria-pressed", String(i === j));
+        return b;
+      }),
+    );
     prefs = await preferences();
     if (ticket !== epoch) return;
     panel.dataset.theme = prefs.theme;
     display(el("small", "hint", "读取中…"));
     await guard([search, library, playing, settings][i])(ticket);
   }
-  function search(ticket) {
+  async function search(ticket) {
+    const subs = await follows();
+    if (ticket !== epoch) return;
     const q = input("输入节目名、BV 号或 ss 号");
     q.value = term;
     const submit = button("搜索", () => run(q.value), "primary");
@@ -111,13 +217,16 @@ export function createPanel({ send, status, popup, close }) {
     const form = line(q, submit),
       chips = el("div", "sources"),
       rows = el("div", "results");
+    form.classList.add("searchbar");
+    form.prepend(icon("search"));
     const compare = button("全网比源", () => {
       comparison = !comparison;
       if (q.value.trim()) run(q.value);
       else draw();
     });
+    compare.prepend(icon("compare"));
     const caption = line(el("h2", "", "选择来源"), compare);
-    const hint = status?.name || "";
+    const hint = status?.video ? status?.name || "" : "";
     let autoOpen = false;
     q.addEventListener("input", () => (autoOpen = false));
     const context = el("div", "context");
@@ -150,6 +259,8 @@ export function createPanel({ send, status, popup, close }) {
             },
             k === source ? "chosen" : "",
           );
+          b.dataset.source = k;
+          b.setAttribute("aria-pressed", String(k === source));
           if (comparison && a !== undefined)
             b.append(el("b", "", Array.isArray(a) ? a.length : a === null ? "…" : "!"));
           return b;
@@ -157,17 +268,39 @@ export function createPanel({ send, status, popup, close }) {
       );
       const list = results.get(source);
       if (list === undefined) {
-        const art = el("div", "art");
-        art.innerHTML =
-          '<svg width="174" height="94" viewBox="0 0 174 94" aria-hidden="true"><rect x="30" y="10" width="114" height="74" rx="14" fill="currentColor" opacity=".1"/><path d="M26 30h56M93 60h54" stroke="currentColor" stroke-width="17" stroke-linecap="round"/><path d="M118 27h33M27 62h29" stroke="currentColor" opacity=".34" stroke-width="6" stroke-linecap="round"/><path d="M25 30h8m6 0h29M105 60h23m6 0h8" stroke="white" stroke-width="3" stroke-linecap="round"/><circle cx="97" cy="30" r="4" fill="#ee8958"/></svg>';
+        const art = artwork();
         rows.replaceChildren(
-          art,
-          el("h2", "center", "喜欢的弹幕，换个网站接着看"),
-          el(
-            "small",
-            "center",
-            status?.video ? "选集后直接装填到当前视频" : "先存入弹幕库，再到播放页按 Alt + K",
-          ),
+          ...(subs.length
+            ? [
+                line(
+                  el("h2", "", "继续追剧"),
+                  button("全部", () => savedShows.click(), "accent"),
+                ),
+                ...subs
+                  .slice(0, 2)
+                  .map((item) =>
+                    tile(
+                      item.show.title,
+                      sources[item.source] + " · " + (item.last?.title || "查看分集"),
+                      () => episodes(item.source, item.show),
+                    ),
+                  ),
+              ]
+            : [
+                art,
+                el("h2", "center", "让弹幕跟着你走"),
+                el(
+                  "small",
+                  "center",
+                  status?.video
+                    ? "搜到节目后，点选分集即可加载到当前视频"
+                    : "先选集缓存，再到视频页按 " +
+                        (prefs.shortcuts?.k
+                          ? "Alt + " + prefs.shortcuts.k.toUpperCase()
+                          : "工具栏图标") +
+                        " 加载",
+                ),
+              ]),
         );
         if (hint && !term)
           rows.append(button("识别到「" + hint + "」 · 点击搜索", () => run(hint), "suggest"));
@@ -244,14 +377,26 @@ export function createPanel({ send, status, popup, close }) {
       }
       draw();
     }
-    if (!discovered && prefs.discover && status?.confident && !term && source !== "ddp") {
+    if (!discovered && prefs.discover && status?.confident && !term) {
       discovered = true;
+      const known = matchFollow(subs, status);
+      if (known) {
+        source = known.source;
+        term = known.show.title;
+        results.set(source, [known.show]);
+        return episodes(source, known.show);
+      }
+      if (source === "ddp") {
+        draw();
+        return;
+      }
       autoOpen = true;
       run(hint);
     } else draw();
   }
   async function episodes(src, show) {
     const token = ++epoch;
+    source = src;
     const back = button("‹ 返回", () => route(0), "accent");
     display(back, el("small", "hint", "获取分集…"));
     await guard(async () => {
@@ -269,7 +414,14 @@ export function createPanel({ send, status, popup, close }) {
         return;
       }
       if (epoch !== token) return;
-      const ranked = recommendations(status, show, eps);
+      const playingNow = status?.video ? await send({ action: "now" }).catch(() => null) : null;
+      let sub = (await follows()).find((x) => x.source === src && x.show.id === show.id);
+      if (token !== epoch) return;
+      const page = adjustedPage(status, sub);
+      const ranked = recommendations(page, show, eps);
+      const certain = strongMatch(page, show, ranked);
+      const pair = joinSuggestion(eps, page, show);
+      const original = [...eps];
       const saved = new Set(cache.map((c) => c.key));
       const rows = el("div"),
         filter = input("筛选期数、日期或标题");
@@ -291,24 +443,173 @@ export function createPanel({ send, status, popup, close }) {
         tab.dataset.kind = kind;
         categories.append(tab);
       }
-      const batch = button(
-        "缓存 3 集",
-        guard(async () => {
-          batch.disabled = true;
-          try {
-            const targets = visible()
-              .filter((e) => !saved.has(key(e)))
-              .slice(0, 3);
-            for (let i = 0; i < targets.length; i++) {
-              batch.textContent = i + 1 + " / " + targets.length;
-              await cacheEp(targets[i]);
-            }
-            notice("已缓存 " + targets.length + " 集");
-          } finally {
-            batch.disabled = false;
-            batch.textContent = "缓存 3 集";
+      const box = el("div", "surface toolsbox");
+      box.hidden = true;
+      let mode = "";
+      const toggle = (key, fn) => {
+        box.replaceChildren();
+        mode = mode === key ? "" : key;
+        box.hidden = !mode;
+        if (mode) fn();
+      };
+      const follow = button(
+        sub ? "已追剧" : "＋ 追剧",
+        () =>
+          toggle("follow", () => {
+            editFollow(context(token), box, src, show, sub, (item) => {
+              mode = "";
+              box.hidden = true;
+              sub = item;
+              follow.textContent = sub ? "已追剧" : "＋ 追剧";
+              follow.classList.toggle("chosen", !!sub);
+            });
+          }),
+        sub ? "chosen" : "accent",
+      );
+      const schedule = guard(async (targets) => {
+        const n = await rpc("queue", { source: src, show, episodes: targets });
+        notice(n ? "已加入 " + n + " 集 · 右上角查看下载" : "已缓存或没有更多待下载分集");
+        mode = "";
+        box.hidden = true;
+      });
+      const batch = button("批量缓存", () =>
+        toggle("batch", () => {
+          const list = visible(),
+            anchor =
+              ranked.find((x) => x.selected)?.ep ||
+              original.find((x) => x.id === sub?.last?.id) ||
+              original.find(
+                (x) =>
+                  x.id === playingNow?.ep?.id &&
+                  playingNow.source === src &&
+                  playingNow.show.id === show.id,
+              );
+          const targets = anchor
+            ? upcoming(original, anchor, 3, sub?.extras)
+            : list.filter((e) => !saved.has(key(e))).slice(0, 3);
+          const start = input("起始"),
+            end = input("结束");
+          for (const field of [start, end]) {
+            field.type = "number";
+            field.min = 1;
+            field.max = 9999;
           }
+          box.append(
+            el(
+              "small",
+              "hint",
+              anchor ? "从「" + anchor.title + "」之后开始" : "将按筛选结果的顺序缓存",
+            ),
+            button(
+              (anchor ? "缓存后续 " : "缓存前 ") + targets.length + " 集",
+              () => schedule(targets),
+              "chosen",
+            ),
+            el("small", "hint", "按期数或集数指定范围，沿用当前分类。无编号时按列表序号。"),
+            line(
+              start,
+              end,
+              button(
+                "加入下载",
+                () => {
+                  if (
+                    !start.value ||
+                    !end.value ||
+                    !start.validity.valid ||
+                    !end.validity.valid ||
+                    +start.value > +end.value
+                  )
+                    return notice("请填写正确的集数范围");
+                  const targets = list.filter((x, i) => {
+                    const n = mark(x.title)?.n ?? i + 1;
+                    return n >= +start.value && n <= +end.value;
+                  });
+                  if (targets.length > 10 && !confirm("下载 " + targets.length + " 条分集弹幕？"))
+                    return;
+                  schedule(targets);
+                },
+                "primary",
+              ),
+            ),
+          );
         }),
+      );
+      const compare = button("比同集", () =>
+        toggle("compare", () => {
+          const sel = el("select");
+          sel.setAttribute("aria-label", "选择比较分集");
+          for (const [i, x] of eps.entries()) {
+            const opt = el("option", "", x.title);
+            opt.value = i;
+            opt.selected = x.id === ranked[0]?.ep.id;
+            sel.append(opt);
+          }
+          box.append(
+            el("small", "hint", "选择基准分集，按节目名检索其他来源。"),
+            line(
+              sel,
+              button(
+                "查找同集",
+                () =>
+                  openPage((ui) =>
+                    compareSources(
+                      { ...ui, back: () => episodes(src, show) },
+                      show,
+                      src,
+                      eps[+sel.value],
+                    ),
+                  ),
+                "primary",
+              ),
+            ),
+          );
+        }),
+      );
+      const join = button(
+        "发现上下集 · 拼接",
+        () =>
+          toggle("join", () => {
+            const field = input("下集起点（秒）");
+            field.type = "number";
+            field.step = "0.1";
+            field.value = pair.at;
+            box.append(
+              el("small", "hint", pair.first.title + " ＋ " + pair.second.title),
+              el("small", "hint", "下集起点（秒） · 预计 " + clock(pair.at)),
+              line(
+                field,
+                button(
+                  "拼接加载",
+                  guard(async () => {
+                    const joinAt = Number(field.value);
+                    if (!(joinAt > 0 && joinAt < page.duration))
+                      throw Error("起点应在当前视频时长内");
+                    notice("正在获取上下集…");
+                    for (const ep of [pair.first, pair.second]) await cacheEp(ep);
+                    if (token !== epoch) return;
+                    await send({
+                      action: "select",
+                      source: src,
+                      show,
+                      ep: pair.first,
+                      mode: "replace",
+                    });
+                    const result = await send({
+                      action: "select",
+                      source: src,
+                      show,
+                      ep: pair.second,
+                      mode: "join",
+                      joinAt,
+                    });
+                    notice("已拼接 " + count(result.n) + " 条弹幕");
+                  }),
+                  "primary",
+                ),
+              ),
+            );
+          }),
+        "chosen",
       );
       const key = (ep) => safeId(src, show.id, ep.id);
       const visible = () =>
@@ -333,6 +634,7 @@ export function createPanel({ send, status, popup, close }) {
           if (status?.video) {
             const r = await send({ action: "select", source: src, show, ep, mode });
             if (turn !== choice || epoch !== token) return;
+            if (mode === "replace") afterPlay({ source: src, show, ep }, original).catch(() => {});
             saved.add(key(ep));
             draw();
             notice("已装填 " + count(r.n) + " 条弹幕");
@@ -368,7 +670,10 @@ export function createPanel({ send, status, popup, close }) {
           const b = tile(
             ep.title,
             (match
-              ? (hit ? "当前页推荐" : "可能匹配") + " · " + match.reasons.join(" · ") + " · "
+              ? (hit ? (certain ? "当前页推荐" : "建议核对") : "可能匹配") +
+                " · " +
+                match.reasons.join(" · ") +
+                " · "
               : ep.date
                 ? ep.date + " · "
                 : "") +
@@ -377,171 +682,51 @@ export function createPanel({ send, status, popup, close }) {
           );
           if (hit) b.classList.add("match");
           const group = line(b);
-          if (status?.video)
-            group.append(button("＋", select(ep, "overlay")), button("接", select(ep, "join")));
+          if (status?.video) {
+            const plus = button("＋", select(ep, "overlay")),
+              append = button("接", select(ep, "join"));
+            plus.title = "与当前弹幕叠加";
+            append.title = "接在当前播放位置之后";
+            group.append(plus, append);
+          }
           rows.append(group);
         }
       }
       body.scrollTop = 0;
       filter.oninput = draw;
-      display(line(back, el("h2", "ellipsis", show.title)), line(filter, batch), categories, rows);
+      display(
+        line(back, el("h2", "ellipsis", show.title), follow),
+        line(filter, batch, compare),
+        ...(pair ? [join] : []),
+        box,
+        categories,
+        rows,
+      );
       draw();
     })();
   }
-  async function library(ticket) {
-    const items = await rpc("library");
-    if (ticket !== epoch) return;
-    const file = el("input");
-    file.type = "file";
-    file.accept = ".xml,.json";
-    file.hidden = true;
-    const upload = guard(async (f) => {
-      if (!f) return;
-      const raw = await f.text();
-      const key =
-        "file:" +
-        Array.from(
-          new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw))),
-        ).join("-");
-      await rpc("import", {
-        key,
-        show: { title: "本地" },
-        ep: { id: key, title: f.name },
-        rows: decodeFile(raw),
-      });
-      notice("已导入 " + f.name);
-      route(1);
-    });
-    file.onchange = () => upload(file.files[0]);
-    display(
-      line(
-        el("h2", "", "本地收藏 · " + items.length),
-        button("导入 XML / JSON", () => file.click(), "primary"),
-      ),
-      file,
-    );
-    const tip = el(
-      "small",
-      "hint",
-      status?.video
-        ? "可拖放文件到这里。点击条目装填到当前视频。"
-        : "可拖放文件到这里。打开视频后按 Alt + K 使用缓存。",
-    );
-    tip.ondragover = (e) => e.preventDefault();
-    tip.ondrop = (e) => {
-      e.preventDefault();
-      upload(e.dataTransfer.files[0]);
-    };
-    body.append(tip);
-    for (const item of items) {
-      const group = line(
-        tile(
-          item.ep.title,
-          item.show.title +
-            "  ·  " +
-            (sources[item.source] || "文件") +
-            "  ·  " +
-            count(item.count) +
-            " 条",
-          () => use(item.key),
-        ),
-      );
-      if (status?.video && item.source !== "local")
-        group.append(
-          button(
-            "下一集",
-            guard(async () => {
-              await send({ action: "step", key: item.key, inc: 1 });
-              notice("已装填下一集");
-            }),
-          ),
-        );
-      group.append(
-        button(
-          "移除",
-          guard(async () => {
-            if (confirm("移除本地缓存「" + item.ep.title + "」？")) {
-              await rpc("delete", { key: item.key });
-              route(1);
-            }
-          }),
-          "muted",
-        ),
-      );
-      body.append(group);
-    }
+  function library(ticket) {
+    return renderLibrary(context(ticket));
   }
-  async function playing(ticket) {
-    const info = await send({ action: "now" });
-    if (ticket !== epoch) return;
-    if (!info.title) {
-      display(
-        el("h2", "", "当前没有装填弹幕"),
-        button("打开弹幕库", () => route(1), "primary"),
-      );
-      return;
-    }
-    const op = (action) =>
-      guard(async () => {
-        await send(action);
-        route(2);
-      });
-    const offset = (delta) =>
-      button((delta > 0 ? "+" : "") + delta + " 秒", op({ action: "shift", delta }));
-    const stop = button("卸载", op({ action: "stop" }), "muted");
-    const field = input("查找一句弹幕，点对齐同步当前画面");
-    const rows = el("div"),
-      follow = button(
-        "跟随",
-        () => {
-          field.value = "";
-          update();
-        },
-        "accent",
-      );
-    display(
-      line(el("h2", "ellipsis", info.title), stop),
-      line(
-        offset(-0.5),
-        el("b", "", info.offset.toFixed(1) + " 秒"),
-        offset(0.5),
-        button("清空校准", op({ action: "reset" })),
-      ),
-      line(field, follow),
-      rows,
-    );
-    const update = guard(async () => {
-      if (ticket !== epoch) return;
-      const a = await send({ action: "near", q: field.value });
-      rows.replaceChildren(
-        ...a.map(([t, str, active]) =>
-          line(
-            button(
-              clock(t),
-              guard(() => send({ action: "seek", t })),
-              "muted",
-            ),
-            el("span", active ? "activeText" : "", str),
-            button("对齐", op({ action: "align", t }), "accent"),
-            button("屏蔽", op({ action: "block", str }), "muted"),
-          ),
-        ),
-      );
-    });
-    field.oninput = update;
-    await update();
-    const interval = setInterval(() => {
-      if (epoch !== ticket || !host.isConnected) return clearInterval(interval);
-      if (!field.value && !rows.matches(":hover")) update();
-    }, 950);
+  function playing(ticket) {
+    return renderPlaying(context(ticket));
   }
   async function settings(ticket) {
     const { endpoint = "" } = await chrome.storage.local.get("endpoint");
     if (ticket !== epoch) return;
     const save = guard(async (change) => {
-      await chrome.storage.local.set({ prefs: { ...prefs, ...change } });
-      route(3);
+      const scroll = body.scrollTop;
+      await chrome.storage.local.set({ prefs: { ...(await preferences()), ...change } });
+      if (ticket === epoch) {
+        await route(3);
+        body.scrollTop = scroll;
+      }
     });
+    const section = (label, ...nodes) => {
+      const box = el("div", "setting-group");
+      box.append(el("h2", "setting-title", label), ...nodes);
+      return box;
+    };
     const options = (name, key, choices) =>
       line(
         el("h2", "", name),
@@ -550,46 +735,51 @@ export function createPanel({ send, status, popup, close }) {
         ),
       );
     display(
-      options("主题", "theme", [
-        ["auto", "系统"],
-        ["light", "浅色"],
-        ["dark", "深色"],
-      ]),
-      options("密度", "density", [
-        [0, "清爽"],
-        [1, "标准"],
-        [2, "满屏"],
-      ]),
-      options("折叠", "fold", [
-        [0, "关"],
-        [8, "8 秒"],
-        [30, "30 秒"],
-        [120, "2 分"],
-        [300, "5 分"],
-      ]),
-      options("字号", "font", [
-        [17, "小"],
-        [22, "中"],
-        [28, "大"],
-      ]),
+      section(
+        "外观与排版",
+        options("主题", "theme", [
+          ["auto", "系统"],
+          ["light", "浅色"],
+          ["dark", "深色"],
+        ]),
+        options("密度", "density", [
+          [0, "清爽"],
+          [1, "标准"],
+          [2, "满屏"],
+          [3, "自适应"],
+        ]),
+        options("折叠", "fold", [
+          [0, "关"],
+          [8, "8 秒"],
+          [30, "30 秒"],
+          [120, "2 分"],
+          [300, "5 分"],
+        ]),
+        options("字号", "font", [
+          [17, "小"],
+          [22, "中"],
+          [28, "大"],
+        ]),
+      ),
     );
+    const behavior = section("观看习惯");
+    body.append(behavior);
     for (const [key, label] of [
       ["fuzzy", "相似弹幕合并"],
       ["safe", "避开底部字幕"],
       ["auto", "同页自动续集"],
       ["discover", "打开面板自动搜剧名"],
-    ])
-      body.append(
-        line(
-          el("h2", "", label),
-          button(
-            prefs[key] ? "开启" : "关闭",
-            () => save({ [key]: !prefs[key] }),
-            prefs[key] ? "chosen" : "",
-          ),
-        ),
-      );
-    body.append(
+    ]) {
+      const sw = button("", () => save({ [key]: !prefs[key] }), "switch");
+      sw.setAttribute("role", "switch");
+      sw.setAttribute("aria-label", label);
+      sw.setAttribute("aria-checked", String(!!prefs[key]));
+      behavior.append(line(el("h2", "", label), sw));
+    }
+    behavior.append(el("small", "hint", "自动识别仅发送节目名到当前来源，可随时关闭。"));
+    const safety = section("内容过滤");
+    body.append(safety);
+    safety.append(
       line(
         ...filters.map(([name], i) =>
           button(
@@ -605,27 +795,15 @@ export function createPanel({ send, status, popup, close }) {
         ),
       ),
     );
-    body.append(
-      el("small", "hint", "打开面板时，根据视频标题和选集识别节目，只向当前来源发送识别到的剧名。"),
-    );
-    const words = input("屏蔽词，用逗号分隔");
-    words.value = prefs.block.join("，");
-    body.append(
-      line(
-        words,
-        button("保存", () =>
-          save({
-            block: words.value
-              .split(/[，,]/)
-              .map((x) => x.trim())
-              .filter(Boolean),
-          }),
-        ),
-      ),
-    );
+    const styleBox = section("显示区域");
+    body.append(styleBox);
+    renderPlaybackSettings({ ...context(ticket), save, body: styleBox });
+    const service = el("details", "playfold");
+    service.append(el("summary", "", "兼容服务"));
+    body.append(service);
     const url = input("兼容服务地址 https://…");
     url.value = endpoint;
-    body.append(
+    service.append(
       el(
         "small",
         "hint",
@@ -661,6 +839,9 @@ export function createPanel({ send, status, popup, close }) {
   chrome.storage.local.get("source").then((x) => {
     if (sources[x.source]) source = x.source;
     route(view);
+    styled.then(() => {
+      panel.hidden = false;
+    });
   });
   return host;
 }

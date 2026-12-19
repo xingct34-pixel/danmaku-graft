@@ -62,6 +62,7 @@ export const filters = [
   ["防剧透", /剧透|大结局|凶手是|真凶|最后死|下一集会/],
   ["少引战", /拉踩|黑粉|控评|粉丝滚|脑残粉|饭圈|糊咖/],
   ["去打卡", /打卡|签到|到此一游|第一[!！]*$|有人吗|集合啦/],
+  ["少刷屏", /^(?:[\d\s]{3,}|[\p{Extended_Pictographic}\uFE0F\u200D\s]{2,})$/u],
 ];
 export function signature(t) {
   return (
@@ -78,7 +79,12 @@ export function summarize(rows, options) {
   const blocks = options.block || [],
     packs = filters.filter((_, i) => options.packs?.includes(i));
   for (const [time, text, color, mode] of rows) {
-    if (blocks.some((w) => text.includes(w)) || packs.some(([, rx]) => rx.test(text))) continue;
+    if (
+      options.reject
+        ? options.reject(text)
+        : blocks.some((w) => text.includes(w)) || packs.some(([, rx]) => rx.test(text))
+    )
+      continue;
     const key = options.fuzzy ? signature(text) : text;
     const span = options.fold || (options.force?.includes(text) ? 120 : 0);
     const group = leaders.get(key);
@@ -247,6 +253,7 @@ export function pageInfo(doc, video) {
   const timing = Number.isFinite(video?.duration) ? video.duration : 0;
   return {
     video: !!video,
+    site: doc.location?.origin || "",
     title,
     name,
     episode,
@@ -406,6 +413,12 @@ export const defaults = {
   opacity: 90,
   auto: true,
   discover: true,
+  portion: 100,
+  spoilers: 1,
+  area: "top",
+  avoidMouse: false,
+  pauseFade: false,
+  shortcuts: { k: "k", d: "d", "[": "[", "]": "]", ",": ",", ".": ".", h: "h", c: "c" },
 };
 export const preferences = async () => ({
   ...defaults,

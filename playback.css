@@ -1,0 +1,100 @@
+.playfold {
+  margin: 7px 0;
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  padding: 0 11px;
+  border-radius: 13px;
+}
+.playfold summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 8px 0;
+}
+.playfold[open] {
+  padding-bottom: 10px;
+}
+.playfold[open] > summary {
+  margin-bottom: 9px;
+  border-bottom: 1px solid var(--edge);
+}
+.playfold .line {
+  margin: 5px 0;
+  flex-wrap: wrap;
+}
+.playfold .hint {
+  margin: 7px 0;
+  line-height: 1.7;
+}
+.playfold button,
+.playrows button {
+  font-size: 12px;
+  min-height: 28px;
+  padding: 4px 6px;
+}
+.playfold button:not(.muted, .accent, .chosen) {
+  background: var(--bg);
+}
+.playkeys {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+  margin-bottom: 10px;
+}
+.playkeys label,
+.playcheck {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+.playkeys label {
+  justify-content: space-between;
+}
+.playkeys input:not([type="checkbox"]) {
+  width: 45px;
+  flex: none;
+  height: 30px;
+  text-align: center;
+}
+.playcheck {
+  padding: 5px 0;
+  word-break: break-word;
+  cursor: pointer;
+}
+.playcheck input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+.playvalue {
+  flex: 1;
+  min-width: 55px;
+  text-align: center;
+  color: var(--accent);
+  font-size: 13px;
+}
+.playrows .line {
+  gap: 3px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.playrows .line:hover {
+  background: var(--paper);
+}
+.playrows .line span {
+  overflow-wrap: anywhere;
+}
+.playrows .line .muted:first-child {
+  font-variant-numeric: tabular-nums;
+  padding-left: 0;
+}
+.playfold + .line {
+  margin: 10px 0;
+}
+input[type="range"]:not([type="checkbox"]) {
+  accent-color: var(--accent);
+  height: 30px;
+}

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "弹幕嫁接",
   "description": "把不同来源的历史弹幕带到当前视频，支持本地弹幕库、时间校准和高能片段定位。",
-  "version": "3.2.0",
+  "version": "4.0.0",
   "permissions": ["storage", "activeTab", "declarativeNetRequestWithHostAccess"],
   "host_permissions": [
     "https://*.iqiyi.com/*",
@@ -22,14 +22,37 @@
     "48": "icons/48.png",
     "128": "icons/128.png"
   },
-  "action": { "default_popup": "popup.html", "default_title": "弹幕嫁接" },
-  "background": { "service_worker": "worker.js", "type": "module" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "弹幕嫁接"
+  },
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
   "content_scripts": [
-    { "matches": ["http://*/*", "https://*/*"], "js": ["entry.js"], "run_at": "document_idle" }
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["entry.js"],
+      "run_at": "document_idle"
+    }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["panel.js", "core.js", "screen.js", "panel.css", "icons/48.png"],
+      "resources": [
+        "panel.js",
+        "core.js",
+        "screen.js",
+        "panel.css",
+        "icons/48.png",
+        "follow.js",
+        "insights.js",
+        "playback.js",
+        "playback.css",
+        "library.js",
+        "library.css",
+        "art.js"
+      ],
       "matches": ["http://*/*", "https://*/*"]
     }
   ]

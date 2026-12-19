@@ -1,4 +1,5 @@
-import { row, ordered, decodeFile, mark, extra } from "./core.js";
+import { row, decodeFile, mark, sameShow } from "./core.js";
+import { segments } from "./transfer.js";
 const text = (s) =>
   String(s || "")
     .replace(/<[^>]+>|<<<|>>>/g, "")
@@ -54,14 +55,16 @@ function setupRequests() {
       throw error;
     }));
 }
-async function request(url, params, body) {
+async function request(url, params, body, signal) {
   if (body && postOrigins.some(([endpoint]) => endpoint === url)) await setupRequests();
   const u = new URL(url);
   for (const [k, v] of Object.entries(params || {})) u.searchParams.set(k, v);
   const r = await fetch(u, {
     credentials: "omit",
     redirect: "error",
-    signal: AbortSignal.timeout(15000),
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
+      : AbortSignal.timeout(15000),
     ...(body
       ? {
           method: "POST",
@@ -77,32 +80,6 @@ async function request(url, params, body) {
   return r;
 }
 const get = async (...args) => (await request(...args)).json();
-async function parts(duration, interval, read) {
-  const size = Math.ceil(duration / interval);
-  if (!(size > 0 && size <= 600)) throw Error("片长未知或超出可获取范围");
-  const output = [],
-    failed = [];
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(size, 5) }, async () => {
-      while (next < size) {
-        const n = next++;
-        for (let pass = 0; pass < 2; pass++) {
-          try {
-            output[n] = await read(n * interval, n);
-            break;
-          } catch (e) {
-            if (pass) failed.push([n + 1, e.message]);
-            else await new Promise((r) => setTimeout(r, 350));
-          }
-        }
-        if (failed.length >= 5) break;
-      }
-    }),
-  );
-  if (failed.length) throw Error("分段 " + failed[0][0] + " 获取失败，未缓存。" + failed[0][1]);
-  return ordered(output.flat());
-}
 function chronological(a) {
   const order = (e) => {
     const m = mark(e.title);
@@ -146,35 +123,50 @@ const iqiyi = {
       ),
     );
   },
-  async read(show, ep) {
+  async read(show, ep, task = {}) {
     const id = ep.id;
-    const { data } = await get("https://pcw-api.iqiyi.com/video/video/baseinfo/" + id);
+    const { data } = await get(
+      "https://pcw-api.iqiyi.com/video/video/baseinfo/" + id,
+      null,
+      null,
+      task.signal,
+    );
     if (String(data.albumId) !== show.id) throw Error("专辑编号不匹配");
     ep.duration = Number(data.durationSec) || secs(data.duration);
-    return parts(ep.duration, 300, async (_, i) => {
-      const path = [id.slice(-4, -2), id.slice(-2), id + "_300_" + (i + 1) + ".z"].join("/");
-      const res = await request("https://cmts.iqiyi.com/bullet/" + path, {
-        business: "danmu",
-        is_iqiyi: true,
-        is_video_page: true,
-        tvid: id,
-        albumid: show.id,
-        categoryid: data.channelId,
-        qypid: "010102101000000000",
-      });
-      const xml = await new Response(
-        res.body.pipeThrough(new DecompressionStream("deflate")),
-      ).text();
-      if (!xml.includes("<danmu>")) throw Error("数据格式异常");
-      return Array.from(xml.matchAll(/<bulletInfo>([\s\S]*?)<\/bulletInfo>/g), ([, s]) => {
-        const value = (k) => s.split("<" + k + ">")[1]?.split("</" + k + ">")[0];
-        return row(
-          value("showTime"),
-          text(value("content")),
-          parseInt(value("color") || "ffffff", 16),
+    return segments(
+      ep.duration,
+      300,
+      async (_, i) => {
+        const path = [id.slice(-4, -2), id.slice(-2), id + "_300_" + (i + 1) + ".z"].join("/");
+        const res = await request(
+          "https://cmts.iqiyi.com/bullet/" + path,
+          {
+            business: "danmu",
+            is_iqiyi: true,
+            is_video_page: true,
+            tvid: id,
+            albumid: show.id,
+            categoryid: data.channelId,
+            qypid: "010102101000000000",
+          },
+          null,
+          task.signal,
         );
-      });
-    });
+        const xml = await new Response(
+          res.body.pipeThrough(new DecompressionStream("deflate")),
+        ).text();
+        if (!xml.includes("<danmu>")) throw Error("数据格式异常");
+        return Array.from(xml.matchAll(/<bulletInfo>([\s\S]*?)<\/bulletInfo>/g), ([, s]) => {
+          const value = (k) => s.split("<" + k + ">")[1]?.split("</" + k + ">")[0];
+          return row(
+            value("showTime"),
+            text(value("content")),
+            parseInt(value("color") || "ffffff", 16),
+          );
+        });
+      },
+      task,
+    );
   },
 };
 const bili = {
@@ -206,9 +198,11 @@ const bili = {
       ),
     );
   },
-  async read(s, e) {
+  async read(s, e, task = {}) {
     return decodeFile(
-      await (await request("https://api.bilibili.com/x/v1/dm/list.so", { oid: e.id })).text(),
+      await (
+        await request("https://api.bilibili.com/x/v1/dm/list.so", { oid: e.id }, null, task.signal)
+      ).text(),
     );
   },
 };
@@ -255,26 +249,42 @@ const mango = {
         .map((x) => entry(x.video_id, x.t1 + " " + x.t2, x.time)),
     );
   },
-  async read(s, e) {
-    const r = await get("https://galaxy.bz.mgtv.com/getctlbarrage", {
-      vid: e.id,
-      cid: s.id,
-      platform: 0,
-      version: "8.1.39",
-      uuid: crypto.randomUUID(),
-      abroad: 0,
-      os: "10.15.7",
-      mac: "",
-      ticket: "",
-      pid: "",
-    });
+  async read(s, e, task = {}) {
+    const r = await get(
+      "https://galaxy.bz.mgtv.com/getctlbarrage",
+      {
+        vid: e.id,
+        cid: s.id,
+        platform: 0,
+        version: "8.1.39",
+        uuid: crypto.randomUUID(),
+        abroad: 0,
+        os: "10.15.7",
+        mac: "",
+        ticket: "",
+        pid: "",
+      },
+      null,
+      task.signal,
+    );
     const path = r.data.cdn_version;
     if (!/^bullet\/[\w/.-]+$/.test(path)) throw Error("没有公开弹幕");
-    return parts(e.duration, 60, async (t) => {
-      const x = await get("https://bullet-ws.hitv.com/" + path + "/" + t / 60 + ".json");
-      if (x.status !== 0) throw Error("平台拒绝");
-      return (x.data.items || []).map((c) => row(c.time / 1000, c.content));
-    });
+    return segments(
+      e.duration,
+      60,
+      async (t) => {
+        const x = await get(
+          "https://bullet-ws.hitv.com/" + path + "/" + t / 60 + ".json",
+          null,
+          null,
+          task.signal,
+        );
+        if (x.status !== 0) throw Error("平台拒绝");
+        return (x.data.items || []).map((c) => row(c.time / 1000, c.content));
+      },
+      task,
+      path,
+    );
   },
 };
 const sohu = {
@@ -296,7 +306,7 @@ const sohu = {
       plat: -1,
       ssl: 0,
     });
-    if (!r.data?.items) throw Error("搜狐暂未返回节目，可尝试其他来源");
+    if (!r.data?.items?.length) throw Error("搜狐暂未返回节目，可输入专辑 ID 或切换来源");
     return unique(
       r.data.items.map((a) =>
         entry(a.aid, a.album_name?.replaceAll("<<<", "").replaceAll(">>>", "")),
@@ -322,20 +332,30 @@ const sohu = {
       ),
     );
   },
-  async read(s, e) {
-    return parts(e.duration, 300, async (time) => {
-      const res = await get("https://api.danmu.tv.sohu.com/dmh5/dmListAll", {
-        vid: e.id,
-        aid: s.id,
-        act: "dmlist_v2",
-        pct: 2,
-        time_begin: time,
-        time_end: time + 300,
-        dct: 1,
-        request_from: "h5_js",
-      });
-      return res.info.comments.map((c) => row(c.v, c.c, c.t?.c));
-    });
+  async read(s, e, task = {}) {
+    return segments(
+      e.duration,
+      300,
+      async (time) => {
+        const res = await get(
+          "https://api.danmu.tv.sohu.com/dmh5/dmListAll",
+          {
+            vid: e.id,
+            aid: s.id,
+            act: "dmlist_v2",
+            pct: 2,
+            time_begin: time,
+            time_end: time + 300,
+            dct: 1,
+            request_from: "h5_js",
+          },
+          null,
+          task.signal,
+        );
+        return res.info.comments.map((c) => row(c.v, c.c, c.t?.c));
+      },
+      task,
+    );
   },
 };
 
@@ -423,14 +443,26 @@ const tencent = {
     } while (cursor && !seen.has(cursor) && seen.size < 30);
     return chronological(episodes);
   },
-  async read(s, e) {
+  async read(s, e, task = {}) {
     const base = "https://dm.video.qq.com/barrage/";
-    const r = await get(base + "base/" + e.id);
-    const entries = Object.values(r.segment_index);
-    return parts(entries.length, 1, async (i) => {
-      const d = await get(base + "segment/" + e.id + "/" + entries[i].segment_name);
-      return (d.barrage_list || []).map((x) => row(x.time_offset / 1000, x.content));
-    });
+    const r = await get(base + "base/" + e.id, null, null, task.signal);
+    const entries = Object.values(r.segment_index || {});
+    if (!entries.length) throw Error("腾讯没有返回弹幕索引，请切换分集或来源");
+    return segments(
+      entries.length,
+      1,
+      async (i) => {
+        const d = await get(
+          base + "segment/" + e.id + "/" + entries[i].segment_name,
+          null,
+          null,
+          task.signal,
+        );
+        return (d.barrage_list || []).map((x) => row(x.time_offset / 1000, x.content));
+      },
+      task,
+      entries.map((x) => x.segment_name),
+    );
   },
 };
 async function gateway() {
@@ -439,30 +471,45 @@ async function gateway() {
   return endpoint;
 }
 const ddp = {
-  async search(q) {
-    const r = await get((await gateway()) + "/api/v2/search/anime", { keyword: q });
+  async search(q, task = {}) {
+    const r = await get(
+      (await gateway()) + "/api/v2/search/anime",
+      { keyword: q },
+      null,
+      task.signal,
+    );
     return unique(r.animes.map((a) => entry(a.animeId, a.animeTitle)));
   },
-  async list(s) {
-    const r = await get((await gateway()) + "/api/v2/bangumi/" + encodeURIComponent(s.id));
+  async list(s, task = {}) {
+    const r = await get(
+      (await gateway()) + "/api/v2/bangumi/" + encodeURIComponent(s.id),
+      null,
+      null,
+      task.signal,
+    );
     return r.bangumi.episodes.map((e) => entry(e.episodeId, e.episodeTitle));
   },
-  async read(s, e) {
-    const r = await get((await gateway()) + "/api/v2/comment/" + encodeURIComponent(e.id), {
-      format: "json",
-      withRelated: true,
-    });
+  async read(s, e, task = {}) {
+    const r = await get(
+      (await gateway()) + "/api/v2/comment/" + encodeURIComponent(e.id),
+      {
+        format: "json",
+        withRelated: true,
+      },
+      null,
+      task.signal,
+    );
     if (r.videoDuration) e.duration = +r.videoDuration;
     return decodeFile(JSON.stringify(r));
   },
 };
-async function viaGateway(show, ep) {
-  const options = await ddp.search(show.title);
-  const exact = options.filter((x) => x.title.replace(/\s/g, "") === show.title.replace(/\s/g, ""));
+async function viaGateway(show, ep, task = {}) {
+  const options = await ddp.search(show.title, task);
+  const exact = options.filter((x) => sameShow(x.title, show.title));
   if (exact.length !== 1) throw Error("服务中未唯一匹配该季，请改用弹弹play 手动选择");
-  const candidates = (await ddp.list(exact[0])).filter((x) => x.title === ep.title);
+  const candidates = (await ddp.list(exact[0], task)).filter((x) => x.title === ep.title);
   if (candidates.length !== 1) throw Error("分集名称不同，请改用弹弹play 手动选择");
-  return ddp.read(exact[0], candidates[0]);
+  return ddp.read(exact[0], candidates[0], task);
 }
 const youku = {
   async search(q) {
@@ -481,15 +528,22 @@ const youku = {
     );
   },
   async list(s) {
-    const r = await get("https://openapi.youku.com/v2/shows/videos.json", {
-      client_id: "53e6cc67237fc59a",
-      package: "com.huawei.hwvplayer.youku",
-      ext: "show",
-      show_id: s.id,
-      page: 1,
-      count: 100,
-    });
-    return unique(r.videos.map((x) => entry(x.id, x.title, x.duration)));
+    const videos = [];
+    for (let page = 1; page <= 30; page++) {
+      const r = await get("https://openapi.youku.com/v2/shows/videos.json", {
+        client_id: "53e6cc67237fc59a",
+        package: "com.huawei.hwvplayer.youku",
+        ext: "show",
+        show_id: s.id,
+        page,
+        count: 100,
+      });
+      if (!Array.isArray(r.videos)) throw Error("优酷暂未返回分集，请稍后重试");
+      if (!r.videos.length || (videos.length && r.videos[0].id === videos[0].id)) break;
+      videos.push(...r.videos);
+      if (!r.total || videos.length >= Number(r.total)) break;
+    }
+    return unique(videos.map((x) => entry(x.id, x.title, x.duration)));
   },
   read: viaGateway,
 };
@@ -515,7 +569,7 @@ const migu = {
       uiVersion: "A3.26.0",
     });
     return unique(
-      r.body.contentInfoList
+      (r.body?.contentInfoList || [])
         .map((x) => x.shortMediaAsset)
         .filter(Boolean)
         .map((x) => entry(x.extraData?.episodeList?.[0]?.programId, x.name)),

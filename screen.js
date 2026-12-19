@@ -1,3 +1,14 @@
+import {
+  timeline,
+  calibrate,
+  blockedBy,
+  scopeKeys,
+  nearLines,
+  ruleWords,
+  commentTime,
+  videoTime,
+} from "./playback.js";
+import { afterPlay, adjustedPage, matchFollow, follows } from "./follow.js";
 import { createPanel } from "./panel.js";
 import {
   clock,
@@ -5,7 +16,7 @@ import {
   preferences,
   indexAt,
   peaks,
-  shifted,
+  defaults,
   rpc,
   summarize,
   mix,
@@ -33,6 +44,8 @@ export function attach() {
   const css = el("style");
   css.textContent =
     "*{box-sizing:border-box} .stage{position:absolute;overflow:hidden} canvas{display:block;width:100%;height:100%} button,.hint{font:600 12px/1.5 system-ui,sans-serif;border:0;border-radius:9px;background:#102929ee;color:white;padding:6px 10px;pointer-events:auto;cursor:pointer}button:hover{background:#0b695c} .dock,.inspect,.hint{position:absolute;display:flex;align-items:center;gap:4px;padding:4px;border:1px solid #ffffff23;border-radius:13px;backdrop-filter:blur(12px);background:#102929e8} .dock{left:14px;bottom:62px} .dock button{background:transparent;color:#c8ffea} .dock button:hover{background:#ffffff24} .inspect{pointer-events:auto;z-index:4}.inspect button:first-child{background:#087969}.hint{bottom:102px;left:14px;max-width:85%;padding:8px 12px;pointer-events:none}.pin{position:absolute;bottom:29px;width:14px;height:14px;border-radius:50%;padding:0;background:#7affcd;border:2px solid #fff;box-shadow:0 0 9px #35ffc4;transform:translateX(-50%)}[hidden]{display:none!important}.pane{position:absolute;left:18px;top:2vh;pointer-events:auto;z-index:8}";
+  css.textContent +=
+    ".dock,.inspect,.hint{border-radius:20px;background:linear-gradient(110deg,#242141ee,#16162ce8);backdrop-filter:blur(22px);box-shadow:0 8px 35px #110c332e;padding:6px;gap:2px;color:#eeeefe;max-width:94%;flex-wrap:wrap}.dock button,.inspect button{color:#f4f3ff;border-radius:16px;padding:7px 10px}.dock button:first-child,.inspect button:first-child{background:#7261ef;color:white}.dock button:hover{background:#6858d2}.recovery{pointer-events:auto;bottom:12%;font:13px system-ui;padding-left:14px}.hint{padding:10px 15px}.pin{background:#897aff;box-shadow:0 0 12px #bbadff}.pane{left:min(3vw,24px)}";
   const dock = el("div", "dock"),
     pins = el("div"),
     hint = el("div", "hint"),
@@ -47,7 +60,6 @@ export function attach() {
     raw = [],
     lines = [],
     ticket = 0,
-    cuts = [],
     offset = 0,
     prefs,
     frame = 0,
@@ -89,11 +101,32 @@ export function attach() {
     panel?.remove();
     panel = null;
   }
+  let map = { rate: 1, offset: 0, cuts: [] },
+    scoped = {},
+    history = [],
+    undoWord,
+    hidden = false,
+    held = false,
+    pointer = {},
+    blocked,
+    clean = [],
+    seasonOffset = 0,
+    originalSite,
+    combination = [],
+    watchedKeys = [];
+  const clockNow = () => commentTime(map, video.currentTime);
+  const protect = () => prefs.packs.includes(0);
+  const visibility = () => {
+    hidden = !hidden;
+    inspect.hidden = true;
+    tools();
+    lastMove = performance.now();
+  };
   function toggle() {
     if (panel) return hide();
     panel = createPanel({
       send: (x) => command(x),
-      status: pageInfo(document, primary()),
+      status: { ...pageInfo(document, primary()), playing: !!meta },
       close: hide,
     });
     panel.className = "pane";
@@ -106,14 +139,21 @@ export function attach() {
       control("−", () => shift(-0.5)),
       control((offset > 0 ? "+" : "") + offset.toFixed(1) + "s", () => shift(-offset)),
       control("+", () => shift(0.5)),
-      control(["清爽", "标准", "满屏"][prefs.density], density),
+      control(hidden ? "恢复" : "隐藏", visibility),
+      control(["清爽", "标准", "满屏", "自适应"][prefs.density], density),
       control("›", () => step(1)),
-      control("卸载", stop),
+      control("停止", stop),
     );
   }
   function refresh() {
     prior = -100;
-    lines = summarize(raw, prefs);
+    const keys = scopeKeys(meta);
+    blocked = blockedBy({
+      ...prefs,
+      block: [...prefs.block, ...(scoped[keys.episode] || []), ...(scoped[keys.season] || [])],
+    });
+    clean = raw.filter((x) => !blocked(x[1]));
+    lines = summarize(clean, { ...prefs, block: [], packs: [] });
     savedDuration = null;
     tools();
   }
@@ -122,24 +162,69 @@ export function attach() {
     await chrome.storage.local.set({ prefs });
   }
   chrome.storage.onChanged.addListener((changes) => {
-    if (changes.prefs) {
-      prefs = changes.prefs.newValue;
-      if (meta) refresh();
-    }
-  });
-  const density = () => update({ density: (prefs.density + 1) % 3 });
-  function shift(delta) {
     if (!meta) return;
-    offset = Math.round((offset + delta) * 100) / 100;
-    cuts = cuts.map((c) => ({ ...c, delay: c.delay + delta }));
+    const keys = scopeKeys(meta);
+    if (changes.prefs) prefs = { ...defaults, ...changes.prefs.newValue };
+    for (const key of Object.values(keys))
+      if (changes[key]) scoped[key] = changes[key].newValue || [];
+    if (changes.prefs || changes[keys.episode] || changes[keys.season]) refresh();
+  });
+  const density = () => update({ density: (prefs.density + 1) % 4 });
+  function shift(delta) {
+    return adjust({ action: "shift", delta });
+  }
+  function adjust(m) {
+    const before = { map, seasonOffset, inherit: inherited };
+    if (m.action === "undoTime") {
+      const old = history.pop();
+      if (!old) throw Error("还没有校准记录");
+      map = old.map;
+      seasonOffset = old.seasonOffset;
+      inherited = old.inherit;
+    } else {
+      if (m.action === "applySeason") seasonOffset = map.offset;
+      else if (m.action === "inherit") {
+        map = timeline({ cuts: [], offset: seasonOffset });
+        inherited = true;
+      } else {
+        if (m.action === "removeCut") map = { ...map, cuts: map.cuts.filter((_, i) => i !== m.i) };
+        else map = calibrate(map, { ...m, at: video.currentTime });
+        inherited = false;
+      }
+      history.push(before);
+      if (history.length > 30) history.shift();
+    }
+    offset = map.offset;
     prior = -100;
+    savedDuration = null;
     tools();
-    return chrome.storage.local.set({ [mapKey]: cuts, [seasonKey]: offset });
+    const data = { [mapKey]: inherited ? [] : map };
+    if (before.seasonOffset !== seasonOffset) data[seasonKey] = seasonOffset;
+    return chrome.storage.local.set(data);
+  }
+  let inherited = true;
+  const watched = () => {
+    if (video?.currentSrc === src && watchedKeys.length)
+      rpc("archiveFlags", { keys: watchedKeys, watched: true }).catch(() => {});
+  };
+  function bind(v) {
+    video?.removeEventListener("ended", watched);
+    video = v;
+    src = v.currentSrc;
+    v.addEventListener("ended", watched);
   }
   function stop() {
     ticket++;
+    clearChoice();
+    video?.removeEventListener("ended", watched);
     meta = null;
     raw = [];
+    clean = [];
+    hit = [];
+    lanes = [];
+    scoped = {};
+    hidden = held = false;
+    inspect.hidden = true;
     lines = [];
     stage.hidden = true;
     inspect.hidden = true;
@@ -148,35 +233,57 @@ export function attach() {
   async function load(args, v = primary(), url = v?.currentSrc) {
     if (!v) throw Error("当前页面没有可用视频");
     const my = ++ticket;
+    clearChoice();
     const id = args.key || (await rpc("cache", args));
     const entry = await rpc("get", { key: id });
     const key = safeId(location.origin, entry.meta.source, entry.meta.show.id);
-    const map = safeId(key, id, Math.round(v.duration || 0));
-    const data = await chrome.storage.local.get([key, map]);
+    const timingKey = safeId(key, id, Number.isFinite(v.duration) ? Math.round(v.duration) : 0);
+    const data = await chrome.storage.local.get([
+      key,
+      timingKey,
+      ...Object.values(scopeKeys(entry.meta)),
+    ]);
     const config = await preferences();
     if (my !== ticket || v !== primary() || url !== v.currentSrc)
       throw Error("视频或选择已变更，本次装填取消");
     if (meta && video === v && ["join", "overlay"].includes(args.mode)) {
-      raw = mix(raw, entry.lines, args.mode === "join" ? v.currentTime : null);
+      raw = mix(raw, entry.lines, args.mode === "join" ? (args.joinAt ?? v.currentTime) : null);
+      combination.push({
+        key: id,
+        mode: args.mode,
+        ...(args.mode === "join" ? { at: args.joinAt ?? v.currentTime } : {}),
+      });
+      watchedKeys.push(id);
       meta = { ...meta, ep: { ...meta.ep, title: meta.ep.title + " + " + entry.meta.ep.title } };
     } else {
       meta = entry.meta;
       raw = entry.lines;
       seasonKey = key;
-      mapKey = map;
-      offset = data[key] || 0;
-      cuts = data[map] || [];
+      mapKey = timingKey;
+      seasonOffset = Number(data[key]) || 0;
+      const saved = data[mapKey];
+      inherited = !saved || (Array.isArray(saved) && !saved.length);
+      map = timeline(
+        saved && !Array.isArray(saved) ? saved : { offset: seasonOffset, cuts: saved || [] },
+      );
+      offset = map.offset;
+      history = [];
+      scoped = data;
+      undoWord = null;
+      originalSite = pageInfo(document, v);
+      combination = [];
+      watchedKeys = [id];
+      hidden = false;
     }
     prefs = config;
-    video = v;
-    src = url;
+    bind(v);
     stage.hidden = false;
     lastMove = performance.now();
     inspect.hidden = true;
     refresh();
     cancelAnimationFrame(frame);
     paint();
-    if (raw.length > 35000) flash("弹幕较多 · Alt + D 可切换清爽模式");
+    if (args.automatic) flash("已匹配 · " + meta.ep.title);
     return { n: raw.length };
   }
   async function step(inc, key, automatic = false) {
@@ -191,43 +298,108 @@ export function attach() {
     if (my !== ticket) return;
     if (!ep) throw Error("找不到相邻正片，请在列表中选择");
     if (automatic && !matchesPage(pageInfo(document, v), show, ep)) return;
-    return load({ source, show, ep }, v, url);
+    const result = await load({ source, show, ep }, v, url);
+    afterPlay({ source, show, ep }, items).catch(() => {});
+    return result;
   }
   async function command(m, v = primary(), url = v?.currentSrc) {
-    if (m.action === "load" || m.action === "select") return load(m, v, url);
+    if (m.action === "load" || m.action === "select") {
+      if (["overlay", "join"].includes(m.mode) && (!meta || v !== video))
+        throw Error("请先加载第一集弹幕，再叠加或接续");
+      return load(m, v, url);
+    }
+    if (m.forKey && m.forKey !== meta?.key) throw Error("播放内容已切换，请重新打开面板");
+    if (!meta && ["now", "near"].includes(m.action)) return {};
     if (m.action === "stop") {
       stop();
       return true;
     }
     if (m.action === "step") return step(m.inc, m.key);
     if (!meta) throw Error("尚未装填弹幕，请先在弹幕库中选择");
-    const t = video.currentTime;
+    const t = video.currentTime,
+      at = clockNow(),
+      keys = scopeKeys(meta);
+    const stars = scoped[keys.stars] || [];
     switch (m.action) {
       case "now":
-        return { title: meta.ep.title, offset };
+        return {
+          ...meta,
+          title: meta.ep.title,
+          offset,
+          time: t,
+          timeline: map,
+          seasonOffset,
+          hidden,
+          held,
+          stars,
+          combination,
+        };
+      case "restoreMix": {
+        const now = ticket;
+        if (!Array.isArray(m.items) || !m.items.length || m.items.length > 20)
+          throw Error("组合最多 20 个额外片段");
+        const base = await rpc("get", { key: meta.key, peek: true });
+        let joined = base.lines;
+        let label = base.meta.ep.title;
+        for (const item of m.items) {
+          if (
+            !["join", "overlay"].includes(item.mode) ||
+            typeof item.key !== "string" ||
+            (item.mode === "join" &&
+              (!Number.isFinite(item.at) || item.at < 0 || item.at >= v.duration))
+          )
+            throw Error("请检查片段的类型和拼接时间");
+          const entry = await rpc("get", { key: item.key, peek: true });
+          joined = mix(joined, entry.lines, item.mode === "join" ? item.at : null);
+          label += " + " + entry.meta.ep.title;
+        }
+        if (now !== ticket || v !== video || v.currentSrc !== src) throw Error("视频已切换");
+        combination = m.items;
+        watchedKeys = [base.meta.key, ...m.items.map((x) => x.key)];
+        raw = joined;
+        meta = { ...base.meta, ep: { ...base.meta.ep, title: label } };
+        refresh();
+        return true;
+      }
+      case "hide":
+        visibility();
+        return true;
       case "near": {
-        const at = shifted(cuts, t, offset);
-        let list = m.q ? raw.filter((r) => r[1].includes(m.q)) : raw;
-        const start = m.q ? 0 : Math.max(0, indexAt(list, at) - 2);
-        return list.slice(start, start + 60).map((r) => [r[0], r[1], Math.abs(r[0] - at) < 0.75]);
+        const page = nearLines(clean, at, m.q, m.page, protect());
+        return {
+          ...page,
+          key: meta.key,
+          rows: page.rows.map(([s, text]) => [s, text, Math.abs(s - at) < 0.75]),
+        };
+      }
+      case "unstar":
+      case "star": {
+        const list = stars.filter((x) => x.t !== m.t || x.text !== m.str);
+        if (m.action === "star") list.push({ t: m.t, text: m.str });
+        scoped[keys.stars] = list.sort((a, b) => a.t - b.t);
+        return chrome.storage.local.set({ [keys.stars]: scoped[keys.stars] });
       }
       case "block":
-        return update({ block: [...new Set([...prefs.block, m.str])] });
-      case "align":
-        cuts = [...cuts.filter((c) => Math.abs(c.at - t) > 0.1), { at: t, delay: t - m.t }].sort(
-          (a, b) => a.at - b.at,
-        );
-        prior = -100;
-        flash("已校准至 " + clock(t));
-        return chrome.storage.local.set({ [mapKey]: cuts });
-      case "shift":
-        return shift(m.delta);
-      case "reset":
-        cuts = [];
-        return shift(-offset);
+      case "undoBlock": {
+        const undo = m.action === "undoBlock";
+        if (undo && !undoWord) throw Error("没有可撤销的屏蔽");
+        const key = undo ? undoWord.key : m.scope === "global" ? null : keys[m.scope || "episode"];
+        const words = key ? scoped[key] || [] : prefs.block;
+        if (!undo && words.includes(m.str)) throw Error("已屏蔽");
+        const next = ruleWords(undo ? words.filter((t) => t !== undoWord.str) : [...words, m.str]);
+        undoWord = undo ? null : { str: m.str, key };
+        if (!key) return update({ block: next });
+        scoped[key] = next;
+        return chrome.storage.local.set({ [key]: next });
+      }
       case "seek":
-        video.currentTime = Math.max(0, m.t + t - shifted(cuts, t, offset));
+        video.currentTime = videoTime(map, m.t, t);
         return true;
+      case "seekVideo":
+        video.currentTime = m.at;
+        return true;
+      default:
+        return adjust(m);
     }
   }
   function choose(x, y, item) {
@@ -242,6 +414,10 @@ export function attach() {
       control(
         "屏蔽",
         apply(() => command({ action: "block", str })),
+      ),
+      control(
+        "收藏",
+        apply(() => command({ action: "star", t: item.t, str })),
       ),
       control(
         "折叠",
@@ -259,13 +435,13 @@ export function attach() {
   function drawGraph() {
     if (video.duration !== savedDuration) {
       savedDuration = video.duration;
-      chart = peaks(raw, video.duration);
+      chart = peaks(clean, video.duration);
       pins.replaceChildren();
       for (const p of chart.pins) {
         const pin = control(
           "",
           () => {
-            video.currentTime = Math.max(0, p.at + offset - 4);
+            video.currentTime = Math.max(0, videoTime(map, p.at, video.currentTime) - 4);
             flash(p.tip);
           },
           "pin",
@@ -298,14 +474,15 @@ export function attach() {
   function renderComments() {
     const size = Math.round(prefs.font * (document.fullscreenElement ? 1.15 : 1));
     const speed = Math.max(90, width / 9) / Math.sqrt(Math.max(1, video.playbackRate));
-    const at = shifted(cuts, video.currentTime, offset);
-    const tracks = Math.max(
-      1,
-      Math.floor(
-        ((height - 10) * Math.min(prefs.safe ? 0.82 : 1, [0.33, 0.72, 1][prefs.density])) /
-          (size + 11),
-      ),
+    const at = clockNow();
+    const slot = Math.floor(at / 4) * 4;
+    const freq = (indexAt(lines, slot + 4) - indexAt(lines, slot - 2)) / 6;
+    const fraction = Math.min(
+      prefs.portion / 100,
+      prefs.safe ? 0.82 : 1,
+      [0.33, 0.72, 1, freq >= 18 ? 0.42 : freq >= 8 ? 0.58 : 0.8][prefs.density],
     );
+    const tracks = Math.max(1, Math.floor(((height - 10) * fraction) / (size + 11)));
     pen.font = "600 " + size + "px system-ui,sans-serif";
     pen.textBaseline = "middle";
     if (at < prior || at - prior > 1 || tracks !== lanes.length || lastSize !== size) {
@@ -316,12 +493,22 @@ export function attach() {
     prior = at;
     launch(at, size, tracks, speed);
     hit = [];
-    pen.globalAlpha = prefs.opacity / 100;
+    const alpha = (prefs.opacity / 100) * (prefs.pauseFade && video.paused ? 0.34 : 1);
+    const space = Math.max(0, height * (prefs.safe ? 0.82 : 1) - tracks * (size + 11));
+    const origin = prefs.area === "center" ? space / 2 : prefs.area === "bottom" ? space : 0;
     lanes.forEach((track, i) => {
-      const y = 8 + i * (size + 11);
+      const y = origin + 8 + i * (size + 11);
       while (track.length && (at - track[0].t) * speed > width + track[0].w) track.shift();
       for (const item of track) {
         const x = width - (at - item.t) * speed;
+        pen.globalAlpha =
+          alpha *
+          (prefs.avoidMouse &&
+          Math.abs(pointer.y - y) < 55 &&
+          pointer.x > x - 33 &&
+          pointer.x < x + item.w + 33
+            ? 0.16
+            : 1);
         hit.push({ ...item, x, y, h: size + 6 });
         if (item.n > 1) {
           pen.fillStyle = "#062f31e6";
@@ -366,10 +553,18 @@ export function attach() {
     }
     stage.style.transform = "translate(" + rect.left + "px," + rect.top + "px)";
     const active = performance.now() - lastMove < 3300 || video.paused;
-    dock.hidden = pins.hidden = !active;
+    dock.hidden = held || !active;
+    pins.hidden = !active;
     pen.clearRect(0, 0, width, height);
+    if (hidden || held) {
+      pins.hidden = true;
+      hit = [];
+      canvas.style.pointerEvents = "none";
+      return;
+    }
     renderComments();
-    if (active) drawGraph();
+    if (active && !protect()) drawGraph();
+    else pins.hidden = true;
   }
   const over = (e) => {
     const b = canvas.getBoundingClientRect();
@@ -385,6 +580,10 @@ export function attach() {
     "pointermove",
     (e) => {
       lastMove = performance.now();
+      if (meta && prefs.avoidMouse) {
+        const b = canvas.getBoundingClientRect();
+        pointer = { x: e.clientX - b.x, y: e.clientY - b.y };
+      }
       canvas.style.pointerEvents = meta && (video.paused || alt) && over(e) ? "auto" : "none";
       canvas.style.cursor = "pointer";
     },
@@ -413,36 +612,110 @@ export function attach() {
     const fs = document.fullscreenElement;
     if (fs?.tagName !== "VIDEO") (fs || document.documentElement).append(host);
   });
-  let pending = 0;
-  setInterval(() => {
-    if (!meta) return;
-    const v = primary();
-    if (v && v.currentSrc && (v !== video || src !== v.currentSrc)) {
-      if (!pending) {
-        const old = meta;
+  let pending = false,
+    choice,
+    choiceTimer;
+  function clearChoice() {
+    choice?.remove();
+    clearTimeout(choiceTimer);
+  }
+  function promptChange(text, v) {
+    clearChoice();
+    choice = el("div", "dock recovery");
+    choice.append(
+      el("span", "", text),
+      control("继续原集", () => {
+        if (v !== primary()) return;
+        bind(v);
+        prior = -100;
+        clearChoice();
+      }),
+      control("重新选集", () => {
         stop();
-        if (!prefs.auto || old.source === "local") return;
-        const my = ticket;
-        pending = setTimeout(async () => {
-          pending = 0;
-          if (my !== ticket) return;
-          meta = old;
-          try {
-            await step(1, undefined, true);
-          } catch {
-          } finally {
-            if (meta === old) meta = null;
-          }
-        }, 850);
+        hide();
+        toggle();
+      }),
+      control("×", stop),
+    );
+    root.append(choice);
+    choiceTimer = setTimeout(stop, 20000);
+  }
+  async function changeVideo() {
+    if (!meta || pending) return;
+    const v = primary();
+    if (!v?.currentSrc || (v === video && src === v.currentSrc)) return;
+    const next = v.currentSrc,
+      old = meta,
+      my = ticket;
+    const current = () => my === ticket && v === primary() && v.currentSrc === next;
+    pending = true;
+    try {
+      for (const ms of [850, 1250, 1900]) {
+        await new Promise((r) => setTimeout(r, ms));
+        if (!current()) return;
+        const info = pageInfo(document, v);
+        const sameDuration =
+          info.duration &&
+          originalSite.duration &&
+          Math.abs(info.duration - originalSite.duration) < 4;
+        if (
+          (sameDuration &&
+            info.title === originalSite.title &&
+            info.episode === originalSite.episode &&
+            info.name === originalSite.name &&
+            info.date === originalSite.date) ||
+          (matchesPage(info, old.show, old.ep) && (!old.ep.duration || sameDuration))
+        ) {
+          bind(v);
+          prior = -100;
+          clearChoice();
+          return;
+        }
+        if (info.confident && info.episode !== originalSite.episode && v.readyState > 0) break;
       }
+      if (!current()) return;
+      if (prefs.auto && old.source !== "local") {
+        const items = await rpc("list", { source: old.source, show: old.show });
+        const info = pageInfo(document, v);
+        const page = adjustedPage(info, matchFollow(await follows(), info));
+        const ep = neighbor(items, old.ep.id);
+        if (!current()) return;
+        if (
+          ep &&
+          matchesPage(page, old.show, ep) &&
+          (!page.date || !ep.date || page.date === ep.date)
+        ) {
+          await load({ source: old.source, show: old.show, ep, automatic: true }, v, next);
+          afterPlay({ ...old, ep }, items).catch(() => {});
+          return;
+        }
+      }
+      promptChange("画面已切换，确认弹幕", v);
+    } catch (e) {
+      if (meta === old && v === primary() && v.currentSrc === next)
+        promptChange("续集失败 · " + e.message.slice(0, 42), v);
+    } finally {
+      pending = false;
     }
-  }, 450);
+  }
+  setInterval(() => {
+    if (!choice?.isConnected) changeVideo();
+  }, 550);
   return {
     command,
     key: safe((k) => {
       if (k === "k") return toggle();
       if (!meta) return;
       lastMove = performance.now();
+      if (k === "release" || k === "c") {
+        held = k === "c";
+        if (held) {
+          inspect.hidden = true;
+          hint.hidden = true;
+        }
+        return;
+      }
+      if (k === "h") return visibility();
       if (k === "d") return density();
       if (k === "[" || k === "]") return shift(k === "[" ? -0.5 : 0.5);
       return step(k === "," ? -1 : 1);
