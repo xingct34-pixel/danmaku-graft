@@ -308,3 +308,22 @@ output:not(:empty) {
   overflow-wrap: anywhere;
   font-size: 13px;
 }
+
+.categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 4px 0 10px;
+}
+.categories button {
+  min-height: 28px;
+  padding: 4px 8px;
+  font-variant-numeric: tabular-nums;
+}
+.context:empty {
+  display: none;
+}
+.context .hint {
+  margin: 8px 0 0;
+  display: block;
+}

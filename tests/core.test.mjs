@@ -68,3 +68,41 @@ test("倒序、加更、跨期断档", () => {
   assert.equal(neighbor(list, 1), undefined);
   assert.equal(neighbor(list, 1, -1).id, 3);
 });
+
+import { category, matchesPage, pageInfo } from "../core.js";
+test("节目标题、当前选集与季数交叉验证", () => {
+  const doc = {
+    title: "播放页",
+    querySelector: (q) => ({ textContent: q === "h1" ? "现在就出发 第四季" : "第01期（下）" }),
+  };
+  const status = pageInfo(doc, { duration: 3200 });
+  assert.equal(status.confident, true);
+  const show = { title: "现在就出发第4季" },
+    ep = { title: "第1期下：挑战" };
+  assert.ok(matchesPage(status, show, ep));
+  assert.ok(!matchesPage(status, { title: "现在就出发第3季" }, ep));
+  assert.ok(!matchesPage(status, show, { title: "第1期下 花絮" }));
+  assert.ok(!matchesPage(status, show, { title: "第1期上" }));
+  assert.ok(!matchesPage(status, show, { ...ep, duration: 90 }));
+});
+test("页面没有视频或节目线索时不自动发送标题", () => {
+  const doc = { title: "普通网页", querySelector: () => null };
+  assert.equal(pageInfo(doc, {}).confident, false);
+  doc.title = "《种地吧》第4季第1期上";
+  assert.equal(pageInfo(doc, null).confident, false);
+  assert.equal(pageInfo(doc, {}).name, "种地吧第4季");
+  assert.equal(suggest("https://example.org/?q=1"), "");
+});
+test("节目分类", () => {
+  assert.deepEqual(
+    ["第1期上", "会员加更", "幕后花絮", "纯享", "先导片", "精彩集锦"].map(category),
+    ["正片", "加更", "花絮", "纯享", "预告", "其他"],
+  );
+});
+
+import { classifyEpisodes } from "../core.js";
+test("分上下期的综艺保留未编号特辑，普通剧集不受影响", () => {
+  const eps = ["第1期上", "第2期下", "第3期上", "幕后花絮", "旅行手帐"].map((title) => ({ title }));
+  assert.deepEqual([...classifyEpisodes(eps).values()], ["正片", "正片", "正片", "花絮", "其他"]);
+  assert.equal(classifyEpisodes([eps[4]]).get(eps[4]), "正片");
+});

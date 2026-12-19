@@ -14,7 +14,48 @@ const entry = (id, title, duration = 0) => ({
   duration: secs(duration),
 });
 const unique = (a) => [...new Map(a.filter((x) => x.id && x.title).map((x) => [x.id, x])).values()];
+const postOrigins = [
+  [
+    "https://pbaccess.video.qq.com/trpc.videosearch.mobile_search.MultiTerminalSearch/MbSearch",
+    "https://v.qq.com",
+  ],
+  [
+    "https://pbaccess.video.qq.com/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData",
+    "https://v.qq.com",
+  ],
+  ["https://jadeite.migu.cn/search/v3/open-search", "https://www.miguvideo.com"],
+];
+let ruleSetup;
+function setupRequests() {
+  // Only this extension's own three program lookup endpoints. Never touch tab traffic.
+  return (ruleSetup ??= chrome.declarativeNetRequest
+    .updateSessionRules({
+      removeRuleIds: [1, 2, 3],
+      addRules: postOrigins.map(([endpoint, origin], i) => ({
+        id: i + 1,
+        condition: {
+          urlFilter: "|" + endpoint + (i === 2 ? "|" : "?"),
+          isUrlFilterCaseSensitive: true,
+          initiatorDomains: [chrome.runtime.id],
+          requestMethods: ["post"],
+          resourceTypes: ["xmlhttprequest"],
+        },
+        action: {
+          type: "modifyHeaders",
+          requestHeaders: [
+            { header: "Origin", operation: "set", value: origin },
+            { header: "Referer", operation: "set", value: origin + "/" },
+          ],
+        },
+      })),
+    })
+    .catch((error) => {
+      ruleSetup = undefined;
+      throw error;
+    }));
+}
 async function request(url, params, body) {
+  if (body && postOrigins.some(([endpoint]) => endpoint === url)) await setupRequests();
   const u = new URL(url);
   for (const [k, v] of Object.entries(params || {})) u.searchParams.set(k, v);
   const r = await fetch(u, {
@@ -255,7 +296,7 @@ const sohu = {
       plat: -1,
       ssl: 0,
     });
-    if (!r.data?.items) throw Error("暂无搜索结果，请输入搜狐专辑数字 ID");
+    if (!r.data?.items) throw Error("搜狐暂未返回节目，可尝试其他来源");
     return unique(
       r.data.items.map((a) =>
         entry(a.aid, a.album_name?.replaceAll("<<<", "").replaceAll(">>>", "")),
@@ -327,42 +368,59 @@ const tencent = {
         extraInfo: { multi_terminal_pc: "1", themeType: "1", sugRelatedIds: "{}", appVersion: "" },
       },
     );
-    if (!r.data?.normalList) throw Error("暂时无法按名称搜索，请粘贴腾讯视频单集网址");
-    return unique(r.data.normalList.itemList.map((x) => entry(x.doc?.id, x.videoInfo?.title)));
+    if (!r.data?.normalList && !r.data?.areaBoxList)
+      throw Error("腾讯搜索暂不可用，请重试或切换来源");
+    const groups = [...(r.data.areaBoxList || []), r.data.normalList];
+    return unique(
+      groups
+        .flatMap((g) => g?.itemList || [])
+        .filter((x) => x.videoInfo?.coverDoc && x.doc?.id?.length !== 11)
+        .map((x) => entry(x.doc?.id, x.videoInfo?.title)),
+    );
   },
   async list(s) {
     if (s.video) return [entry(s.video, "单集 " + s.video)];
-    const r = await get(
-      tx + "trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData",
-      { video_appid: 3000010, vversion_name: "8.2.96", vversion_platform: 2 },
-      {
-        has_cache: 1,
-        pageParams: {
-          cid: s.id,
-          lid: "0",
-          vid: "",
-          req_from: "web_mobile",
-          page_type: "detail_operation",
-          page_id: "vsite_episode_list",
-          id_type: "1",
-          page_size: "100",
-          page_context: "",
+    const episodes = [],
+      seen = new Set();
+    let cursor = "";
+    do {
+      seen.add(cursor);
+      const r = await get(
+        tx + "trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData",
+        { video_appid: 3000010, vversion_name: "8.2.96", vversion_platform: 2 },
+        {
+          has_cache: 1,
+          pageParams: {
+            cid: s.id,
+            lid: "0",
+            vid: "",
+            req_from: "web_mobile",
+            page_type: "detail_operation",
+            page_id: "vsite_episode_list",
+            id_type: "1",
+            page_size: "100",
+            page_context: cursor,
+          },
         },
-      },
-    );
-    if (!r.data?.module_list_datas) throw Error("无法获取分集，请粘贴单集网址");
-    return chronological(
-      r.data.module_list_datas
-        .flatMap((g) => g.module_datas)
-        .flatMap((g) => g.item_data_lists?.item_datas || [])
-        .map((v) =>
-          entry(
-            v.item_id,
-            v.item_params?.c_title_output || v.item_params?.title,
-            v.item_params?.duration,
+      );
+      if (!r.data?.module_list_datas) throw Error("腾讯分集暂不可用，请稍后重试");
+      episodes.push(
+        ...r.data.module_list_datas
+          .flatMap((g) => g.module_datas)
+          .flatMap((g) => g.item_data_lists?.item_datas || [])
+          .map((v) =>
+            entry(
+              v.item_id,
+              v.item_params?.c_title_output || v.item_params?.title,
+              v.item_params?.duration,
+            ),
           ),
-        ),
-    );
+      );
+      const next = r.data.next_page_context;
+      cursor =
+        r.data.has_next_page && next && (typeof next === "string" ? next : JSON.stringify(next));
+    } while (cursor && !seen.has(cursor) && seen.size < 30);
+    return chronological(episodes);
   },
   async read(s, e) {
     const base = "https://dm.video.qq.com/barrage/";

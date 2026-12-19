@@ -134,15 +134,82 @@ export function mark(title) {
     .match(/(?:第\s*0*(\d+)\s*[期集话回]|(?:EP|Episode)\s*0*(\d+))\s*\(?([上中下])?/i);
   return hit ? { n: Number(hit[1] || hit[2]), part: hit[3] || "" } : null;
 }
-export const extra = (t) =>
-  /加更|花絮|预告|纯享|预热|先导|抢先|探班|提案会|精编|倒计时|精彩集锦|番外|彩蛋|特辑|衍生|营业中|plus版/i.test(
-    t,
+export function category(t) {
+  if (/加更|plus版|会员版/i.test(t)) return "加更";
+  if (/花絮|幕后|探班|彩蛋/.test(t)) return "花絮";
+  if (/纯享|直拍/.test(t)) return "纯享";
+  if (/预告|先导|预热|抢先|倒计时/.test(t)) return "预告";
+  if (/提案会|精编|精彩集锦|番外|特辑|衍生|营业中|片段|剪辑/.test(t)) return "其他";
+  return "正片";
+}
+export function classifyEpisodes(list) {
+  // Split variety seasons also carry unnumbered standalone features.
+  const split =
+    new Set(list.filter((e) => !extra(e.title) && mark(e.title)?.part).map((e) => mark(e.title).n))
+      .size >= 3;
+  return new Map(
+    list.map((e) => {
+      const kind = category(e.title);
+      return [e, split && kind === "正片" && !mark(e.title) ? "其他" : kind];
+    }),
   );
+}
+export const extra = (t) => category(t) !== "正片";
 export function suggest(title) {
-  const show =
-    title.match(/《(.+?)》/)?.[1] ||
-    title.split(/第\s*\d+\s*[期集话回]|[|｜_]| - |高清|免费在线观看|EP\d+/i)[0].trim();
+  const t = title.normalize("NFKC").replace(/^(?:正在播放|在线观看|播放中)\s*[:：-]?\s*/, "");
+  const book = t.match(/《([^》]+)》\s*(第[一二三四五六七八九十\d]+季)?/);
+  const show = (
+    book
+      ? book[1] + (book[2] || "")
+      : t.split(/第\s*\d+\s*[期集话回]|[|｜_]| - |高清|免费在线观看|EP\d+/i)[0]
+  )
+    .replace(/[\s·:：-]+$/g, "")
+    .trim();
+  if (/https?:|@|[\\/?#=]|^(首页|视频播放|播放页|在线播放|正在播放|播放器)$/.test(show)) return "";
   return show.length >= 2 && show.length <= 40 ? show : "";
+}
+export function pageInfo(doc, video) {
+  const pick = (selector) => doc.querySelector(selector)?.textContent?.trim().slice(0, 100) || "";
+  const active = pick(
+    '[aria-current="true"],[aria-current="page"],.episode.active,.episodes .active,.playlist .active,[data-episode].active',
+  );
+  const heading = pick("h1");
+  const title = doc.title || "";
+  const label =
+    [title, heading].find((t) => suggest(t) && (mark(t) || t.includes("《"))) ||
+    (suggest(heading) ? heading : title);
+  const n = /^\d{1,3}$/.test(active) ? "第" + active + "集" : active;
+  const episode = [n, label, title, heading].find((t) => mark(t)) || "";
+  const name = suggest(label);
+  const timing = Number.isFinite(video?.duration) ? video.duration : 0;
+  return {
+    video: !!video,
+    title,
+    name,
+    episode,
+    duration: timing,
+    confident: !!(video && name && (episode || label.includes("《"))),
+  };
+}
+export function normalized(t) {
+  return t
+    .normalize("NFKC")
+    .replace(/\s+/g, "")
+    .replace(
+      /第([一二三四五六七八九十])季/g,
+      (_, n) => "第" + "〇一二三四五六七八九十".indexOf(n) + "季",
+    )
+    .toLowerCase();
+}
+export function matchesPage(status, show, ep) {
+  if (!status?.name || normalized(status.name) !== normalized(show.title)) return false;
+  const a = mark(status.episode || ""),
+    b = mark(ep.title);
+  if (status.duration > 600 && ep.duration > 0 && ep.duration < status.duration * 0.25)
+    return false;
+  return (
+    !!a && a.n === b?.n && a.part === b.part && category(status.episode) === category(ep.title)
+  );
 }
 export function neighbor(list, id, inc = 1) {
   const mains = list.filter((e) => !extra(e.title)),
@@ -200,6 +267,7 @@ export const defaults = {
   font: 22,
   opacity: 90,
   auto: true,
+  discover: true,
 };
 export const preferences = async () => ({
   ...defaults,

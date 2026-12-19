@@ -10,8 +10,8 @@ import {
   summarize,
   mix,
   neighbor,
-  mark,
-  suggest,
+  pageInfo,
+  matchesPage,
   safeId,
 } from "./core.js";
 
@@ -93,7 +93,7 @@ export function attach() {
     if (panel) return hide();
     panel = createPanel({
       send: (x) => command(x),
-      status: { video: !!primary(), title: document.title },
+      status: pageInfo(document, primary()),
       close: hide,
     });
     panel.className = "pane";
@@ -190,16 +190,7 @@ export function attach() {
       ep = neighbor(items, current.ep.id, inc);
     if (my !== ticket) return;
     if (!ep) throw Error("找不到相邻正片，请在列表中选择");
-    if (automatic) {
-      const clean = (t) => t.replace(/\s/g, "");
-      const expected = mark(document.title);
-      if (
-        !expected ||
-        clean(suggest(document.title)) !== clean(show.title) ||
-        JSON.stringify(mark(ep.title)) !== JSON.stringify(expected)
-      )
-        return;
-    }
+    if (automatic && !matchesPage(pageInfo(document, v), show, ep)) return;
     return load({ source, show, ep }, v, url);
   }
   async function command(m, v = primary(), url = v?.currentSrc) {

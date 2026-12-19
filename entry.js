@@ -9,8 +9,11 @@
   chrome.runtime.onMessage.addListener(({ graft }, sender, reply) => {
     if (!graft || sender.id !== chrome.runtime.id) return;
     if (graft.action === "status") {
-      reply({ video: !!main(), title: document.title });
-      return;
+      import(chrome.runtime.getURL("core.js")).then(
+        ({ pageInfo }) => reply(pageInfo(document, main())),
+        () => reply(null),
+      );
+      return true;
     }
     const v = main(),
       src = v?.currentSrc;

@@ -2,8 +2,9 @@ import {
   element as el,
   sources,
   mark,
-  extra,
-  suggest,
+  classifyEpisodes,
+  matchesPage,
+  normalized,
   rpc,
   safeId,
   decodeFile,
@@ -48,7 +49,7 @@ export function createPanel({ send, status, popup, close }) {
   const header = line(
     logo,
     el("h1", "", "弹幕嫁接"),
-    el("small", "brand", "Danmaku Graft"),
+    el("small", "brand", "v" + chrome.runtime.getManifest().version),
     button("×", close, "close"),
   );
   const nav = el("nav"),
@@ -56,7 +57,8 @@ export function createPanel({ send, status, popup, close }) {
     toast = el("output");
   panel.append(header, nav, body, toast);
   root.append(style, panel);
-  let view = 0,
+  let discovered = false,
+    view = 0,
     epoch = 0,
     source = "iqiyi",
     comparison = false,
@@ -100,6 +102,10 @@ export function createPanel({ send, status, popup, close }) {
     const q = input("输入节目名、BV 号或 ss 号");
     q.value = term;
     const submit = button("搜索", () => run(q.value), "primary");
+    q.type = "search";
+    q.oninput = () => {
+      if (!q.value) run("");
+    };
     const form = line(q, submit),
       chips = el("div", "sources"),
       rows = el("div", "results");
@@ -109,22 +115,22 @@ export function createPanel({ send, status, popup, close }) {
       else draw();
     });
     const caption = line(el("h2", "", "选择来源"), compare);
-    const hint = suggest(status?.title || "");
-    display(form, caption, chips, rows);
+    const hint = status?.name || "";
+    const context = el("div", "context");
+    display(form, caption, chips, context, rows);
     q.onkeydown = (e) => {
       if (e.key === "Enter" && !e.isComposing) run(q.value);
     };
     function draw() {
       if (epoch !== ticket) return;
-      q.placeholder =
-        {
-          tencent: "粘贴腾讯视频单集网址",
-          sohu: "输入搜狐专辑 ID，例如 9434506",
-          migu: "咪咕内容 ID · 弹幕需兼容服务",
-          youku: "输入节目名 · 弹幕需兼容服务",
-          bili: "输入节目名、BV 号或 ss 号",
-          ddp: "请先在偏好中连接兼容服务",
-        }[source] || "输入节目名，例如 种地吧";
+      q.placeholder = "输入剧名或综艺名，例如 现在就出发";
+      q.setAttribute("aria-label", "节目名称");
+      context.replaceChildren();
+      if (source === "sohu") context.append(el("small", "hint", "搜狐搜名不稳定，也可输入专辑 ID"));
+      if (source === "youku" || source === "migu")
+        context.append(el("small", "hint", "可搜索和选集，获取弹幕需在偏好中连接兼容服务"));
+      if (source === "ddp")
+        context.append(el("small", "hint", "请先在偏好中连接弹弹play 兼容服务"));
       compare.className = comparison ? "accent chosen" : "accent";
       compare.setAttribute("aria-pressed", String(comparison));
       chips.replaceChildren(
@@ -159,7 +165,7 @@ export function createPanel({ send, status, popup, close }) {
             status?.video ? "选集后直接装填到当前视频" : "先存入弹幕库，再到播放页按 Alt + K",
           ),
         );
-        if (hint)
+        if (hint && !term)
           rows.append(button("识别到「" + hint + "」 · 点击搜索", () => run(hint), "suggest"));
         return;
       }
@@ -169,7 +175,11 @@ export function createPanel({ send, status, popup, close }) {
       }
       if (!Array.isArray(list) || !list.length) {
         rows.replaceChildren(
-          el("small", "hint", Array.isArray(list) ? "没有匹配节目，可点其他来源重搜" : list),
+          el(
+            "small",
+            "hint",
+            Array.isArray(list) ? "没有匹配节目，可切换来源或试试不带季数的剧名" : list,
+          ),
           button("重试", () => run(term), "accent"),
         );
         return;
@@ -177,11 +187,21 @@ export function createPanel({ send, status, popup, close }) {
       rows.replaceChildren(
         el("small", "hint", sources[source] + "  ·  " + list.length + " 个结果"),
       );
-      for (const s of list)
-        rows.append(tile(s.title, sources[source] + "  ·  查看分集", () => episodes(source, s)));
+      const sorted = [...list].sort(
+        (a, b) =>
+          Number(normalized(b.title) === normalized(term)) -
+          Number(normalized(a.title) === normalized(term)),
+      );
+      for (const s of sorted)
+        rows.append(
+          tile(s.title, sources[source] + (s.video ? "  ·  单集" : "  ·  查看分集"), () =>
+            episodes(source, s),
+          ),
+        );
     }
     function run(value) {
       const keyword = value.trim();
+      if (comparison && /^https?:/i.test(keyword)) comparison = false;
       q.value = keyword;
       if (keyword !== term) results = new Map();
       term = keyword;
@@ -212,23 +232,51 @@ export function createPanel({ send, status, popup, close }) {
       }
       draw();
     }
-    draw();
+    if (!discovered && prefs.discover && status?.confident && !term && source !== "ddp") {
+      discovered = true;
+      run(hint);
+    } else draw();
   }
   async function episodes(src, show) {
     const token = ++epoch;
     const back = button("‹ 返回", () => route(0), "accent");
     display(back, el("small", "hint", "获取分集…"));
     await guard(async () => {
-      const [eps, cache] = await Promise.all([rpc("list", { source: src, show }), rpc("library")]);
+      let eps, cache;
+      try {
+        [eps, cache] = await Promise.all([rpc("list", { source: src, show }), rpc("library")]);
+        if (!eps.length) throw Error("没有找到可用分集");
+      } catch (e) {
+        if (epoch === token)
+          display(
+            back,
+            el("small", "hint", e.message),
+            button("重新获取", () => episodes(src, show), "accent"),
+          );
+        return;
+      }
       if (epoch !== token) return;
       const saved = new Set(cache.map((c) => c.key));
       const rows = el("div"),
         filter = input("筛选期数、日期或标题");
-      let main = true;
-      const toggle = button("正片", () => {
-        main = !main;
-        draw();
-      });
+      let active = "全部";
+      const categories = el("div", "categories");
+      const kinds = classifyEpisodes(eps);
+      eps.sort((a, b) => Number(kinds.get(a) !== "正片") - Number(kinds.get(b) !== "正片"));
+      const counts = new Map([["全部", eps.length]]);
+      for (const ep of eps) {
+        const kind = kinds.get(ep);
+        counts.set(kind, (counts.get(kind) || 0) + 1);
+      }
+      for (const kind of ["全部", "正片", "加更", "花絮", "纯享", "预告", "其他"]) {
+        if (!counts.has(kind)) continue;
+        const tab = button(kind + " " + counts.get(kind), () => {
+          active = kind;
+          draw();
+        });
+        tab.dataset.kind = kind;
+        categories.append(tab);
+      }
       const batch = button(
         "缓存 3 集",
         guard(async () => {
@@ -251,7 +299,7 @@ export function createPanel({ send, status, popup, close }) {
       const key = (ep) => safeId(src, show.id, ep.id);
       const visible = () =>
         eps.filter((e) => {
-          if (main && extra(e.title)) return false;
+          if (active !== "全部" && kinds.get(e) !== active) return false;
           const f = filter.value.trim();
           return /^\d{1,3}$/.test(f) && mark(e.title)
             ? +f === mark(e.title).n
@@ -267,6 +315,7 @@ export function createPanel({ send, status, popup, close }) {
       const select = (ep, mode) =>
         guard(async () => {
           const turn = ++choice;
+          notice("正在获取 " + ep.title);
           if (status?.video) {
             const r = await send({ action: "select", source: src, show, ep, mode });
             if (turn !== choice || epoch !== token) return;
@@ -280,8 +329,10 @@ export function createPanel({ send, status, popup, close }) {
           }
         });
       function draw() {
-        toggle.textContent = main ? "正片" : "全部";
-        toggle.className = main ? "chosen" : "";
+        for (const item of categories.children) {
+          item.classList.toggle("chosen", item.dataset.kind === active);
+          item.setAttribute("aria-pressed", String(item.dataset.kind === active));
+        }
         const a = visible();
         rows.replaceChildren(
           el(
@@ -292,9 +343,11 @@ export function createPanel({ send, status, popup, close }) {
               (status?.video ? "点击装填，＋叠加，接 按当前时间拼接" : "点击选集存入弹幕库"),
           ),
         );
-        for (const ep of a) {
-          const m = mark(status?.title || "");
-          const hit = m && JSON.stringify(m) === JSON.stringify(mark(ep.title));
+        const matches = a.filter((ep) => matchesPage(status, show, ep));
+        const selected = matches.length === 1 ? matches[0] : null;
+        const ordered = selected ? [selected, ...a.filter((ep) => ep !== selected)] : a;
+        for (const ep of ordered) {
+          const hit = ep === selected;
           const b = tile(
             ep.title,
             (hit ? "当前页  ·  " : "") +
@@ -308,8 +361,9 @@ export function createPanel({ send, status, popup, close }) {
           rows.append(group);
         }
       }
+      body.scrollTop = 0;
       filter.oninput = draw;
-      display(line(back, el("h2", "ellipsis", show.title)), line(filter, toggle, batch), rows);
+      display(line(back, el("h2", "ellipsis", show.title)), line(filter, batch), categories, rows);
       draw();
     })();
   }
@@ -502,6 +556,7 @@ export function createPanel({ send, status, popup, close }) {
       ["fuzzy", "相似弹幕合并"],
       ["safe", "避开底部字幕"],
       ["auto", "同页自动续集"],
+      ["discover", "打开面板自动搜剧名"],
     ])
       body.append(
         line(
@@ -528,6 +583,9 @@ export function createPanel({ send, status, popup, close }) {
           ),
         ),
       ),
+    );
+    body.append(
+      el("small", "hint", "打开面板时，根据视频标题和选集识别节目，只向当前来源发送识别到的剧名。"),
     );
     const words = input("屏蔽词，用逗号分隔");
     words.value = prefs.block.join("，");
