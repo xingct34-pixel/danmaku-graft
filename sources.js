@@ -1,0 +1,473 @@
+import { row, ordered, decodeFile, mark, extra } from "./core.js";
+const text = (s) =>
+  String(s || "")
+    .replace(/<[^>]+>|<<<|>>>/g, "")
+    .replace(/&amp;/g, "&")
+    .trim();
+const secs = (s) =>
+  String(s || 0)
+    .split(":")
+    .reduce((x, y) => x * 60 + (+y || 0), 0);
+const entry = (id, title, duration = 0) => ({
+  id: String(id || ""),
+  title: text(title),
+  duration: secs(duration),
+});
+const unique = (a) => [...new Map(a.filter((x) => x.id && x.title).map((x) => [x.id, x])).values()];
+async function request(url, params, body) {
+  const u = new URL(url);
+  for (const [k, v] of Object.entries(params || {})) u.searchParams.set(k, v);
+  const r = await fetch(u, {
+    credentials: "omit",
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+    ...(body
+      ? {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(u.hostname === "jadeite.migu.cn" ? { appid: "miguvideo" } : {}),
+          },
+          body: JSON.stringify(body),
+        }
+      : {}),
+  });
+  if (!r.ok) throw Error(u.hostname + " 返回 " + r.status);
+  return r;
+}
+const get = async (...args) => (await request(...args)).json();
+async function parts(duration, interval, read) {
+  const size = Math.ceil(duration / interval);
+  if (!(size > 0 && size <= 600)) throw Error("片长未知或超出可获取范围");
+  const output = [],
+    failed = [];
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(size, 5) }, async () => {
+      while (next < size) {
+        const n = next++;
+        for (let pass = 0; pass < 2; pass++) {
+          try {
+            output[n] = await read(n * interval, n);
+            break;
+          } catch (e) {
+            if (pass) failed.push([n + 1, e.message]);
+            else await new Promise((r) => setTimeout(r, 350));
+          }
+        }
+        if (failed.length >= 5) break;
+      }
+    }),
+  );
+  if (failed.length) throw Error("分段 " + failed[0][0] + " 获取失败，未缓存。" + failed[0][1]);
+  return ordered(output.flat());
+}
+function chronological(a) {
+  const order = (e) => {
+    const m = mark(e.title);
+    return m ? m.n * 4 + " 上中下".indexOf(m.part) : 1e6;
+  };
+  return unique(a).sort((x, y) => order(x) - order(y));
+}
+async function albums(q) {
+  const r = await get("https://mesh.if.iqiyi.com/portal/lw/search/homePageV3", {
+    key: q,
+    current_page: 1,
+    mode: 1,
+    source: "input",
+    pcv: "13.074.22699",
+    version: "13.074.22699",
+    pageNum: 1,
+    pageSize: 25,
+    scale: 200,
+    userVip: 0,
+    vipType: -1,
+    osShortName: "win10",
+  });
+  return r.data.templates
+    .flatMap(
+      (t) => t.intentAlbumInfos || ([101, 102, 103].includes(+t.template) ? [t.albumInfo] : []),
+    )
+    .filter((a) => a?.qipuId);
+}
+const iqiyi = {
+  async search(q) {
+    return unique((await albums(q)).map((a) => entry(a.qipuId, a.title)));
+  },
+  async list(show) {
+    const results = await albums(show.title);
+    const a = results
+      .filter((x) => String(x.qipuId) === show.id)
+      .sort((x, y) => (y.videos?.length || 0) - (x.videos?.length || 0))[0];
+    return chronological(
+      (a?.videos || []).map((v) =>
+        entry(v.qipuId, v.title || v.subtitle, v.duration > 86400 ? v.duration / 1000 : v.duration),
+      ),
+    );
+  },
+  async read(show, ep) {
+    const id = ep.id;
+    const { data } = await get("https://pcw-api.iqiyi.com/video/video/baseinfo/" + id);
+    if (String(data.albumId) !== show.id) throw Error("专辑编号不匹配");
+    ep.duration = Number(data.durationSec) || secs(data.duration);
+    return parts(ep.duration, 300, async (_, i) => {
+      const path = [id.slice(-4, -2), id.slice(-2), id + "_300_" + (i + 1) + ".z"].join("/");
+      const res = await request("https://cmts.iqiyi.com/bullet/" + path, {
+        business: "danmu",
+        is_iqiyi: true,
+        is_video_page: true,
+        tvid: id,
+        albumid: show.id,
+        categoryid: data.channelId,
+        qypid: "010102101000000000",
+      });
+      const xml = await new Response(
+        res.body.pipeThrough(new DecompressionStream("deflate")),
+      ).text();
+      if (!xml.includes("<danmu>")) throw Error("数据格式异常");
+      return Array.from(xml.matchAll(/<bulletInfo>([\s\S]*?)<\/bulletInfo>/g), ([, s]) => {
+        const value = (k) => s.split("<" + k + ">")[1]?.split("</" + k + ">")[0];
+        return row(
+          value("showTime"),
+          text(value("content")),
+          parseInt(value("color") || "ffffff", 16),
+        );
+      });
+    });
+  },
+};
+const bili = {
+  async search(q) {
+    const bv = q.match(/BV[a-zA-Z0-9]{10}/)?.[0];
+    if (bv) {
+      const { data } = await get("https://api.bilibili.com/x/web-interface/view", { bvid: bv });
+      return [entry(bv, data.title)];
+    }
+    if (/^ss\d+$/.test(q)) return [entry(q.slice(2), q)];
+    const r = await get("https://api.bilibili.com/x/web-interface/search/all/v2", { keyword: q });
+    if (r.code) throw Error("哔哩哔哩暂不可用 " + r.code);
+    return unique(
+      r.data.result
+        .flatMap((g) => g.data || [])
+        .filter((x) => x.season_id || x.bvid)
+        .map((x) => entry(x.season_id || x.bvid, x.title)),
+    ).sort((a, b) => Number(b.title === q) - Number(a.title === q));
+  },
+  async list(s) {
+    if (s.id.startsWith("BV")) {
+      const r = await get("https://api.bilibili.com/x/web-interface/view", { bvid: s.id });
+      return r.data.pages.map((v) => entry(v.cid, v.part, v.duration));
+    }
+    const r = await get("https://api.bilibili.com/pgc/view/web/season", { season_id: s.id });
+    return chronological(
+      r.result.episodes.map((v) =>
+        entry(v.cid, [v.title, v.long_title].join(" "), v.duration / 1000),
+      ),
+    );
+  },
+  async read(s, e) {
+    return decodeFile(
+      await (await request("https://api.bilibili.com/x/v1/dm/list.so", { oid: e.id })).text(),
+    );
+  },
+};
+const mango = {
+  async search(q) {
+    const did = crypto.randomUUID().replaceAll("-", "");
+    const r = await get("https://mobileso.bz.mgtv.com/aphone/search/rebirth/v2", {
+      q,
+      _support: "10100001",
+      device: "iPhone",
+      osVersion: 16,
+      appVersion: "9.3.3",
+      did,
+      mac: did,
+      seqId: did,
+      ticket: "",
+      userId: 0,
+      osType: "android",
+      type: 10,
+      abroad: 0,
+    });
+    return unique(
+      r.data.contents
+        .flatMap((x) => (Array.isArray(x.data) ? x.data : []))
+        .map((x) => entry(x.clipId, x.title)),
+    );
+  },
+  async list(s) {
+    const page = async (month) =>
+      (
+        await get("https://pcweb.api.mgtv.com/variety/showlist", {
+          collection_id: s.id,
+          allowedRC: 1,
+          month,
+          page: 1,
+          _support: "10000000",
+        })
+      ).data;
+    const first = await page("");
+    const months = await Promise.all((first.tab_m || []).slice(0, 24).map((x) => page(x.m)));
+    return chronological(
+      [first, ...months]
+        .flatMap((x) => x.list || [])
+        .map((x) => entry(x.video_id, x.t1 + " " + x.t2, x.time)),
+    );
+  },
+  async read(s, e) {
+    const r = await get("https://galaxy.bz.mgtv.com/getctlbarrage", {
+      vid: e.id,
+      cid: s.id,
+      platform: 0,
+      version: "8.1.39",
+      uuid: crypto.randomUUID(),
+      abroad: 0,
+      os: "10.15.7",
+      mac: "",
+      ticket: "",
+      pid: "",
+    });
+    const path = r.data.cdn_version;
+    if (!/^bullet\/[\w/.-]+$/.test(path)) throw Error("没有公开弹幕");
+    return parts(e.duration, 60, async (t) => {
+      const x = await get("https://bullet-ws.hitv.com/" + path + "/" + t / 60 + ".json");
+      if (x.status !== 0) throw Error("平台拒绝");
+      return (x.data.items || []).map((c) => row(c.time / 1000, c.content));
+    });
+  },
+};
+const sohu = {
+  async search(q) {
+    const aid = q.match(/^(?:aid:)?(\d+)$/i) || q.match(/[?&](?:aid|playlistid)=(\d+)/i);
+    if (aid) return [entry(aid[1], "搜狐专辑 " + aid[1])];
+    const r = await get("https://m.so.tv.sohu.com/search/pc/keyword", {
+      key: q,
+      type: 1,
+      page: 1,
+      page_size: 20,
+      tabsChosen: 0,
+      poster: 4,
+      tuple: 6,
+      extSource: 1,
+      show_star_detail: 3,
+      pay: 1,
+      hl: 3,
+      plat: -1,
+      ssl: 0,
+    });
+    if (!r.data?.items) throw Error("暂无搜索结果，请输入搜狐专辑数字 ID");
+    return unique(
+      r.data.items.map((a) =>
+        entry(a.aid, a.album_name?.replaceAll("<<<", "").replaceAll(">>>", "")),
+      ),
+    );
+  },
+  async list(s) {
+    const r = await request("https://pl.hd.sohu.com/videolist", {
+      playlistid: s.id,
+      pagesize: 500,
+      pagenum: 1,
+    });
+    const bytes = await r.arrayBuffer();
+    let json;
+    try {
+      json = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      json = new TextDecoder("gbk").decode(bytes);
+    }
+    return chronological(
+      JSON.parse(json).videos.map((e) =>
+        entry(e.vid, (e.showName || e.name) + " " + (e.subName || ""), e.playLength),
+      ),
+    );
+  },
+  async read(s, e) {
+    return parts(e.duration, 300, async (time) => {
+      const res = await get("https://api.danmu.tv.sohu.com/dmh5/dmListAll", {
+        vid: e.id,
+        aid: s.id,
+        act: "dmlist_v2",
+        pct: 2,
+        time_begin: time,
+        time_end: time + 300,
+        dct: 1,
+        request_from: "h5_js",
+      });
+      return res.info.comments.map((c) => row(c.v, c.c, c.t?.c));
+    });
+  },
+};
+
+const tx = "https://pbaccess.video.qq.com/";
+const tencent = {
+  async search(q) {
+    const hit =
+      q.match(/v\.qq\.com\/x\/cover\/([\w]+)\/([\w]+)\.html/) ||
+      q.match(/^([a-z0-9]{12,}):([a-z0-9]{10,})$/i);
+    if (hit) return [{ ...entry(hit[1], "腾讯视频 · " + hit[2]), video: hit[2] }];
+    const r = await get(
+      tx + "trpc.videosearch.mobile_search.MultiTerminalSearch/MbSearch",
+      { vplatform: 2 },
+      {
+        clientType: 1,
+        version: "25071701",
+        filterValue: "",
+        retry: 0,
+        isPrefetch: true,
+        queryFrom: 0,
+        searchDatakey: "",
+        transInfo: "",
+        isneedQc: true,
+        preQid: "",
+        adClientInfo: "",
+        query: q,
+        pagenum: 0,
+        pagesize: 30,
+        uuid: crypto.randomUUID(),
+        extraInfo: { multi_terminal_pc: "1", themeType: "1", sugRelatedIds: "{}", appVersion: "" },
+      },
+    );
+    if (!r.data?.normalList) throw Error("暂时无法按名称搜索，请粘贴腾讯视频单集网址");
+    return unique(r.data.normalList.itemList.map((x) => entry(x.doc?.id, x.videoInfo?.title)));
+  },
+  async list(s) {
+    if (s.video) return [entry(s.video, "单集 " + s.video)];
+    const r = await get(
+      tx + "trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData",
+      { video_appid: 3000010, vversion_name: "8.2.96", vversion_platform: 2 },
+      {
+        has_cache: 1,
+        pageParams: {
+          cid: s.id,
+          lid: "0",
+          vid: "",
+          req_from: "web_mobile",
+          page_type: "detail_operation",
+          page_id: "vsite_episode_list",
+          id_type: "1",
+          page_size: "100",
+          page_context: "",
+        },
+      },
+    );
+    if (!r.data?.module_list_datas) throw Error("无法获取分集，请粘贴单集网址");
+    return chronological(
+      r.data.module_list_datas
+        .flatMap((g) => g.module_datas)
+        .flatMap((g) => g.item_data_lists?.item_datas || [])
+        .map((v) =>
+          entry(
+            v.item_id,
+            v.item_params?.c_title_output || v.item_params?.title,
+            v.item_params?.duration,
+          ),
+        ),
+    );
+  },
+  async read(s, e) {
+    const base = "https://dm.video.qq.com/barrage/";
+    const r = await get(base + "base/" + e.id);
+    const entries = Object.values(r.segment_index);
+    return parts(entries.length, 1, async (i) => {
+      const d = await get(base + "segment/" + e.id + "/" + entries[i].segment_name);
+      return (d.barrage_list || []).map((x) => row(x.time_offset / 1000, x.content));
+    });
+  },
+};
+async function gateway() {
+  const { endpoint } = await chrome.storage.local.get("endpoint");
+  if (!endpoint) throw Error("此来源需要先在偏好设置中连接兼容弹弹play 的服务");
+  return endpoint;
+}
+const ddp = {
+  async search(q) {
+    const r = await get((await gateway()) + "/api/v2/search/anime", { keyword: q });
+    return unique(r.animes.map((a) => entry(a.animeId, a.animeTitle)));
+  },
+  async list(s) {
+    const r = await get((await gateway()) + "/api/v2/bangumi/" + encodeURIComponent(s.id));
+    return r.bangumi.episodes.map((e) => entry(e.episodeId, e.episodeTitle));
+  },
+  async read(s, e) {
+    const r = await get((await gateway()) + "/api/v2/comment/" + encodeURIComponent(e.id), {
+      format: "json",
+      withRelated: true,
+    });
+    if (r.videoDuration) e.duration = +r.videoDuration;
+    return decodeFile(JSON.stringify(r));
+  },
+};
+async function viaGateway(show, ep) {
+  const options = await ddp.search(show.title);
+  const exact = options.filter((x) => x.title.replace(/\s/g, "") === show.title.replace(/\s/g, ""));
+  if (exact.length !== 1) throw Error("服务中未唯一匹配该季，请改用弹弹play 手动选择");
+  const candidates = (await ddp.list(exact[0])).filter((x) => x.title === ep.title);
+  if (candidates.length !== 1) throw Error("分集名称不同，请改用弹弹play 手动选择");
+  return ddp.read(exact[0], candidates[0]);
+}
+const youku = {
+  async search(q) {
+    const r = await get("https://search.youku.com/api/search", {
+      keyword: q,
+      site: 1,
+      categories: 0,
+      ftype: 0,
+      ob: 0,
+      pg: 1,
+    });
+    return unique(
+      r.pageComponentList.map((x) =>
+        entry(x.commonData?.showId, x.commonData?.titleDTO?.displayName),
+      ),
+    );
+  },
+  async list(s) {
+    const r = await get("https://openapi.youku.com/v2/shows/videos.json", {
+      client_id: "53e6cc67237fc59a",
+      package: "com.huawei.hwvplayer.youku",
+      ext: "show",
+      show_id: s.id,
+      page: 1,
+      count: 100,
+    });
+    return unique(r.videos.map((x) => entry(x.id, x.title, x.duration)));
+  },
+  read: viaGateway,
+};
+const migu = {
+  async search(q) {
+    const id = q.match(/^(\d+)$/) || q.match(/[?&](?:cid|contentId)=(\d+)/i);
+    if (id) {
+      const r = await get(
+        "https://v3-sc.miguvideo.com/program/v4/cont/content-info/" + id[1] + "/1",
+      );
+      return [entry(id[1], r.body.data.name)];
+    }
+    const r = await get("https://jadeite.migu.cn/search/v3/open-search", null, {
+      k: q,
+      pageIdx: 1,
+      pageSize: 20,
+      ct: 101,
+      mediaSource: 9000000,
+      appVersion: "6.1.1.00",
+      isCorrectWord: 1,
+      copyrightTerminal: 3,
+      searchScene: 2,
+      uiVersion: "A3.26.0",
+    });
+    return unique(
+      r.body.contentInfoList
+        .map((x) => x.shortMediaAsset)
+        .filter(Boolean)
+        .map((x) => entry(x.extraData?.episodeList?.[0]?.programId, x.name)),
+    );
+  },
+  async list(s) {
+    const r = await get("https://v3-sc.miguvideo.com/program/v4/cont/content-info/" + s.id + "/1");
+    return chronological(
+      r.body.data.datas.map((x) => entry(x.programId || x.pID, x.name, x.duration)),
+    );
+  },
+  read: viaGateway,
+};
+export const adapters = { iqiyi, tencent, mango, sohu, bili, youku, migu, ddp };

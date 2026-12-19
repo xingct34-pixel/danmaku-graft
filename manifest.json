@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "弹幕嫁接 · Danmaku Graft",
+  "description": "把不同来源的历史弹幕带到当前视频，支持本地弹幕库、时间校准和高能片段定位。",
+  "version": "3.0.0",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": [
+    "https://*.iqiyi.com/*",
+    "https://*.qq.com/*",
+    "https://*.bilibili.com/*",
+    "https://*.mgtv.com/*",
+    "https://*.hitv.com/*",
+    "https://*.sohu.com/*",
+    "https://*.migu.cn/*",
+    "https://*.miguvideo.com/*",
+    "https://*.youku.com/*"
+  ],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": { "default_popup": "popup.html", "default_title": "弹幕嫁接" },
+  "background": { "service_worker": "worker.js", "type": "module" },
+  "content_scripts": [
+    { "matches": ["http://*/*", "https://*/*"], "js": ["entry.js"], "run_at": "document_idle" }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["panel.js", "core.js", "screen.js", "panel.css", "icons/48.png"],
+      "matches": ["http://*/*", "https://*/*"]
+    }
+  ]
+}
