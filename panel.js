@@ -3,8 +3,10 @@ import {
   sources,
   mark,
   classifyEpisodes,
-  matchesPage,
-  normalized,
+  recommendations,
+  sameShow,
+  searchShows,
+  suggest,
   rpc,
   safeId,
   decodeFile,
@@ -116,6 +118,8 @@ export function createPanel({ send, status, popup, close }) {
     });
     const caption = line(el("h2", "", "选择来源"), compare);
     const hint = status?.name || "";
+    let autoOpen = false;
+    q.addEventListener("input", () => (autoOpen = false));
     const context = el("div", "context");
     display(form, caption, chips, context, rows);
     q.onkeydown = (e) => {
@@ -189,9 +193,17 @@ export function createPanel({ send, status, popup, close }) {
       );
       const sorted = [...list].sort(
         (a, b) =>
-          Number(normalized(b.title) === normalized(term)) -
-          Number(normalized(a.title) === normalized(term)),
+          Number(sameShow(b.title, suggest(term) || term)) -
+          Number(sameShow(a.title, suggest(term) || term)),
       );
+      if (autoOpen && !comparison && q.value === hint && term === hint) {
+        const exact = sorted.filter((s) => sameShow(s.title, hint));
+        autoOpen = false;
+        if (exact.length === 1) {
+          episodes(source, exact[0]);
+          return;
+        }
+      }
       for (const s of sorted)
         rows.append(
           tile(s.title, sources[source] + (s.video ? "  ·  单集" : "  ·  查看分集"), () =>
@@ -220,7 +232,7 @@ export function createPanel({ send, status, popup, close }) {
           if (map.get(key) === null || (Array.isArray(map.get(key)) && map.get(key).length))
             continue;
           map.set(key, null);
-          rpc("search", { source: key, q: keyword })
+          searchShows(keyword, (query) => rpc("search", { source: key, q: query }))
             .then(
               (a) => map.set(key, a),
               (e) => map.set(key, e.message),
@@ -234,6 +246,7 @@ export function createPanel({ send, status, popup, close }) {
     }
     if (!discovered && prefs.discover && status?.confident && !term && source !== "ddp") {
       discovered = true;
+      autoOpen = true;
       run(hint);
     } else draw();
   }
@@ -256,6 +269,7 @@ export function createPanel({ send, status, popup, close }) {
         return;
       }
       if (epoch !== token) return;
+      const ranked = recommendations(status, show, eps);
       const saved = new Set(cache.map((c) => c.key));
       const rows = el("div"),
         filter = input("筛选期数、日期或标题");
@@ -303,7 +317,7 @@ export function createPanel({ send, status, popup, close }) {
           const f = filter.value.trim();
           return /^\d{1,3}$/.test(f) && mark(e.title)
             ? +f === mark(e.title).n
-            : e.title.includes(f);
+            : e.title.includes(f) || !!e.date?.includes(f);
         });
       const cacheEp = async (ep) => {
         const id = await rpc("cache", { source: src, show, ep });
@@ -343,14 +357,21 @@ export function createPanel({ send, status, popup, close }) {
               (status?.video ? "点击装填，＋叠加，接 按当前时间拼接" : "点击选集存入弹幕库"),
           ),
         );
-        const matches = a.filter((ep) => matchesPage(status, show, ep));
-        const selected = matches.length === 1 ? matches[0] : null;
-        const ordered = selected ? [selected, ...a.filter((ep) => ep !== selected)] : a;
+        const highlights = new Map(ranked.map((x) => [x.ep, x]));
+        const ordered = [
+          ...ranked.map((x) => x.ep).filter((ep) => a.includes(ep)),
+          ...a.filter((ep) => !highlights.has(ep)),
+        ];
         for (const ep of ordered) {
-          const hit = ep === selected;
+          const match = highlights.get(ep);
+          const hit = match?.selected;
           const b = tile(
             ep.title,
-            (hit ? "当前页  ·  " : "") +
+            (match
+              ? (hit ? "当前页推荐" : "可能匹配") + " · " + match.reasons.join(" · ") + " · "
+              : ep.date
+                ? ep.date + " · "
+                : "") +
               (saved.has(key(ep)) ? "已缓存" : ep.duration ? clock(ep.duration) : sources[src]),
             select(ep, "replace"),
           );

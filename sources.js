@@ -408,13 +408,14 @@ const tencent = {
         ...r.data.module_list_datas
           .flatMap((g) => g.module_datas)
           .flatMap((g) => g.item_data_lists?.item_datas || [])
-          .map((v) =>
-            entry(
+          .map((v) => ({
+            date: v.item_params?.publish_date?.slice(0, 10),
+            ...entry(
               v.item_id,
               v.item_params?.c_title_output || v.item_params?.title,
               v.item_params?.duration,
             ),
-          ),
+          })),
       );
       const next = r.data.next_page_context;
       cursor =

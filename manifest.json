@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "弹幕嫁接",
   "description": "把不同来源的历史弹幕带到当前视频，支持本地弹幕库、时间校准和高能片段定位。",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "permissions": ["storage", "activeTab", "declarativeNetRequestWithHostAccess"],
   "host_permissions": [
     "https://*.iqiyi.com/*",
