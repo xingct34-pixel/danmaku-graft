@@ -4,7 +4,7 @@ const path = require("node:path");
 const esbuild = require("esbuild");
 const base = path.resolve(__dirname, "..");
 const read = name => fs.readFileSync(path.join(base, name), "utf8").replace(/\r\n/g, "\n");
-const version = JSON.parse(read("manifest.json")).version;
+const version = "4.0.1";
 const hosts = [
   "mesh.if.iqiyi.com", "pcw-api.iqiyi.com", "cmts.iqiyi.com",
   "pbaccess.video.qq.com", "dm.video.qq.com", "api.bilibili.com",

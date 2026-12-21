@@ -10,12 +10,18 @@ function toggle() {
   manual++;
   app().key("k");
 }
-GM_registerMenuCommand("弹幕嫁接 · 打开或收起", toggle);
-GM_registerMenuCommand("弹幕嫁接 · 显示或隐藏弹幕", () => player?.key("h"));
+// Some mobile script managers omit or reject menu registration.
+try {
+  if (typeof GM_registerMenuCommand === "function") {
+    GM_registerMenuCommand("弹幕嫁接 · 打开或收起", toggle);
+    GM_registerMenuCommand("弹幕嫁接 · 显示或隐藏弹幕", () => player?.key("h"));
+  }
+} catch (error) { console.warn("弹幕嫁接菜单不可用", error); }
 
 function update() {
   const video = primary();
-  if (!video && !launcher) return;
+  const watch = /^(www\.)?showkan\.com$/.test(location.hostname) && location.pathname.startsWith("/watch/");
+  if (!video && !launcher && !watch) return;
   if (!launcher) {
     launcher = document.createElement("div");
     const shadow = launcher.attachShadow({ mode: "closed" });
@@ -30,8 +36,8 @@ function update() {
   const fs = document.fullscreenElement;
   const parent = fs && fs.tagName !== "VIDEO" ? fs : document.documentElement;
   if (launcher.parentNode !== parent) parent.append(launcher);
-  launcher.style.display = video && video.clientWidth >= 140 && video.clientHeight >= 78
-    && !player?.panelOpen() ? "block" : "none";
+  const visible = watch || (video && video.clientWidth >= 140 && video.clientHeight >= 78);
+  launcher.style.setProperty("display", visible && !player?.panelOpen() ? "block" : "none", "important");
 }
 document.addEventListener("fullscreenchange", update);
 update();

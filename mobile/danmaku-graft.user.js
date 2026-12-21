@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         弹幕嫁接
 // @namespace    https://github.com/xingct34-pixel/danmaku-graft
-// @version      4.0.0
+// @version      4.0.1
 // @description  在视频网页搜节目、选集并播放跨站历史弹幕
 // @license      AGPL-3.0
 // @homepageURL  https://github.com/xingct34-pixel/danmaku-graft
@@ -52,7 +52,7 @@
     storage: { local, onChanged: { addListener: (fn) => listeners.add(fn) } },
     runtime: {
       id: "graft-mobile",
-      getManifest: () => ({ version: "4.0.0" }),
+      getManifest: () => ({ version: "4.0.1" }),
       getURL: () => "data:image/png;base64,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",
       onMessage: { addListener: (fn) => {
         handler = fn;
@@ -4305,11 +4305,18 @@
     manual++;
     app().key("k");
   }
-  GM_registerMenuCommand("弹幕嫁接 · 打开或收起", toggle);
-  GM_registerMenuCommand("弹幕嫁接 · 显示或隐藏弹幕", () => player?.key("h"));
+  try {
+    if (typeof GM_registerMenuCommand === "function") {
+      GM_registerMenuCommand("弹幕嫁接 · 打开或收起", toggle);
+      GM_registerMenuCommand("弹幕嫁接 · 显示或隐藏弹幕", () => player?.key("h"));
+    }
+  } catch (error) {
+    console.warn("弹幕嫁接菜单不可用", error);
+  }
   function update() {
     const video = primary2();
-    if (!video && !launcher) return;
+    const watch = /^(www\.)?showkan\.com$/.test(location.hostname) && location.pathname.startsWith("/watch/");
+    if (!video && !launcher && !watch) return;
     if (!launcher) {
       launcher = document.createElement("div");
       const shadow = launcher.attachShadow({ mode: "closed" });
@@ -4326,7 +4333,8 @@
     const fs = document.fullscreenElement;
     const parent = fs && fs.tagName !== "VIDEO" ? fs : document.documentElement;
     if (launcher.parentNode !== parent) parent.append(launcher);
-    launcher.style.display = video && video.clientWidth >= 140 && video.clientHeight >= 78 && !player?.panelOpen() ? "block" : "none";
+    const visible = watch || video && video.clientWidth >= 140 && video.clientHeight >= 78;
+    launcher.style.setProperty("display", visible && !player?.panelOpen() ? "block" : "none", "important");
   }
   document.addEventListener("fullscreenchange", update);
   update();

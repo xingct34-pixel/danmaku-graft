@@ -10,11 +10,11 @@ const path = require("node:path");
     const errors = [];
     p.on("pageerror", e => errors.push(e.message));
     p.setDefaultTimeout(4500);
-    await p.route("https://video.invalid/**", r => r.fulfill({
+    await p.route("https://showkan.com/watch/test", r => r.fulfill({
       contentType:"text/html; charset=utf-8",
       body:'<meta name="viewport" content="width=device-width,initial-scale=1"><title>《周末放映室 第2季》第3集</title><style>body{margin:0;background:#22203d}video{width:100%;height:200px;background:linear-gradient(155deg,#32365c,#131428)}</style><video muted playsinline></video>'
     }));
-    await p.goto("https://video.invalid/");
+    await p.goto("https://showkan.com/watch/test");
     await p.evaluate(() => {
       const attach = Element.prototype.attachShadow;
       Element.prototype.attachShadow = function() { return attach.call(this,{mode:"open"}); };
@@ -23,7 +23,8 @@ const path = require("node:path");
       window.GM_setValue = (k,v) => store.set(k,structuredClone(v));
       window.GM_deleteValue = k => store.delete(k);
       window.GM_listValues = () => [...store.keys()];
-      window.GM_registerMenuCommand = () => {};
+      window.testVideo = document.querySelector("video");
+      testVideo.remove();
       window.calls = [];
       const draw = CanvasRenderingContext2D.prototype.fillText;
       CanvasRenderingContext2D.prototype.fillText = function(...args) {
@@ -56,6 +57,8 @@ const path = require("node:path");
       }),name);
     };
     try {
+      await p.getByRole("button",{name:"打开弹幕嫁接"}).waitFor();
+      await p.evaluate(()=>document.body.append(testVideo));
       await tap("打开弹幕嫁接");
       const ep = p.getByText("第3集",{exact:true}).first();
       await ep.waitFor();
