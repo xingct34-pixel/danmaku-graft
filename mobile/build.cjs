@@ -4,7 +4,7 @@ const path = require("node:path");
 const esbuild = require("esbuild");
 const base = path.resolve(__dirname, "..");
 const read = name => fs.readFileSync(path.join(base, name), "utf8").replace(/\r\n/g, "\n");
-const version = "4.0.1";
+const version = "4.0.2";
 const hosts = [
   "mesh.if.iqiyi.com", "pcw-api.iqiyi.com", "cmts.iqiyi.com",
   "pbaccess.video.qq.com", "dm.video.qq.com", "api.bilibili.com",
@@ -19,7 +19,6 @@ const header = [
   "// @license      AGPL-3.0", "// @homepageURL  " + home,
   "// @downloadURL  " + url, "// @updateURL    " + url,
   "// @match        https://*/*", "// @noframes", "// @run-at       document-idle",
-  "// @sandbox      DOM",
   ...["GM_getValue","GM_setValue","GM_deleteValue","GM_listValues","GM_xmlhttpRequest","GM_registerMenuCommand"]
     .map(k => "// @grant        " + k),
   ...hosts.map(host => "// @connect      " + host), "// ==/UserScript==",
@@ -71,7 +70,8 @@ function adapt(name) {
 
 esbuild.build({
   absWorkingDir: base, entryPoints: ["mobile/main.js"], outfile: "mobile/danmaku-graft.user.js",
-  bundle: true, charset: "utf8", format: "iife", target: "chrome120",
+  bundle: true, charset: "utf8", format: "iife", target: "chrome110",
+  lineLimit: 180, minifyWhitespace: true,
   banner: { js: header }, inject: [path.join(__dirname, "bridge.js")],
   define: {
     MOBILE_VERSION: JSON.stringify(version), MOBILE_HOSTS: JSON.stringify(hosts.join(",")),

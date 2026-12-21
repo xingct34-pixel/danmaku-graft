@@ -11,7 +11,12 @@ nav { margin-inline: 12px; }
 nav button, .sources button, .primary, .topbar .round { min-height: 40px; }
 .topbar .round { width: 40px; }
 input[type=search] { font-size: 16px; }
-button { touch-action: manipulation; }
+button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button:active:not(:disabled) { filter: brightness(.92); }
+@media (orientation: portrait) {
+  nav button, .sources button, .topbar .round { min-height: 44px; }
+  .topbar .round { width: 44px; }
+}
 .sources { grid-template-columns: repeat(6,minmax(0,1fr)); }
 .sources button { grid-column: span 2; }
 .sources button:nth-child(n+4) { grid-column: span 3; }
