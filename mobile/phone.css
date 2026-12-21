@@ -1,0 +1,27 @@
+.floating {
+  width: min(100vw, 460px);
+  max-width: 100vw;
+  height: min(76dvh, 680px, var(--available));
+  max-height: 100dvh;
+  border-radius: 26px 26px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+section { overscroll-behavior: contain; padding-inline: 14px; }
+nav { margin-inline: 12px; }
+nav button, .sources button, .primary, .topbar .round { min-height: 40px; }
+.topbar .round { width: 40px; }
+input[type=search] { font-size: 16px; }
+button { touch-action: manipulation; }
+.sources { grid-template-columns: repeat(6,minmax(0,1fr)); }
+.sources button { grid-column: span 2; }
+.sources button:nth-child(n+4) { grid-column: span 3; }
+@media (orientation: landscape), (max-height: 490px) {
+  .floating { height: var(--available); border-radius: 0; }
+  .topbar { padding-block: 4px; }
+  section { padding-block: 8px 20px; }
+}
+@media (max-width: 380px) {
+  .searchbar { flex-wrap: nowrap; }
+  .topbar { flex-wrap: nowrap; gap: 4px; }
+  .results > .art { max-width: 178px; margin-top: 9px; }
+}
