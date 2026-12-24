@@ -1,0 +1,5 @@
+build/
+local-signing/
+*.apk
+*.p12
+*.jks

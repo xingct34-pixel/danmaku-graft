@@ -1,44 +1,56 @@
 # 弹幕嫁接
 
-电脑版 4.0.0 · 安卓脚本 4.0.2
+在一个网站看视频，也能跟着另一个平台的历史弹幕一起看。搜节目、选一集，弹幕就会跟随当前网页的视频进度。换到安卓播放器时，可以把这一集的弹幕和进度一起带走。
 
-在常用的视频网页看其他平台的历史弹幕。搜节目、选来源、点分集，也可以先缓存，到另一个网站接着看。
+**浏览器版 4.1.0**　·　**Android 版 0.3.0**
 
-**[安卓 Edge 安装脚本](https://raw.githubusercontent.com/xingct34-pixel/danmaku-graft/main/mobile/danmaku-graft.user.js)** · [手机使用说明](#安卓手机) · [电脑安装说明](#电脑安装)
-
-| 设备 | 打开面板 | 安装方式 |
+| 你在哪里看视频 | 安装入口 | 怎么打开 |
 | --- | --- | --- |
-| 安卓手机 | 点视频网页右下方的紫色「弹」 | Edge + 篡改猴（Tampermonkey） |
-| 电脑 | 按 **Alt + K** 或点工具栏图标 | Chrome / Edge 扩展 |
+| 电脑 Chrome / Edge | [下载浏览器扩展 ZIP](https://github.com/xingct34-pixel/danmaku-graft/releases/download/v4.1.0/Danmaku-Graft-4.1.0.zip) | 解压加载后按 **Alt + K** |
+| 安卓 Edge 网页 | [安装篡改猴脚本](https://raw.githubusercontent.com/xingct34-pixel/danmaku-graft/main/mobile/danmaku-graft.user.js) | 播放视频后点紫色「弹」 |
+| 安卓视频 App | [下载 Android APK](https://github.com/xingct34-pixel/danmaku-graft/releases/download/android-v0.3.0/Danmaku-Graft-0.3.0.apk) | 导入本地弹幕并开启悬浮窗 |
 
-## 安卓手机
+<img src="docs/light.png" alt="电脑浏览器的节目搜索入口" width="310"> <img src="docs/phone-playing.png" alt="手机网页回顾刚才的弹幕" width="203"> <img src="docs/relay41.png" alt="深色弹幕库中的接力进度" width="310">
 
-<img src="docs/phone.png" alt="手机竖屏下根据页面识别推荐分集" width="265"> <img src="docs/phone-search.png" alt="手机深色搜索面板与视频上方的弹幕" width="265">
+## 换设备继续看
 
-1. 在安卓 Edge 的菜单里打开「扩展」，安装并启用 **篡改猴（Tampermonkey）**。如果篡改猴提示需要允许用户脚本，请按它的提示授权。
-2. **用同一个 Edge 打开[弹幕嫁接安装链接](https://raw.githubusercontent.com/xingct34-pixel/danmaku-graft/main/mobile/danmaku-graft.user.js)**，在篡改猴确认页点「安装」。如果只看到代码，可在篡改猴管理面板的「实用工具」中尝试从网址安装，粘贴上面的链接。
-3. 刷新 HTTPS 视频网页，在网页内开始播放。点紫色「弹」打开面板。标题里有节目名和集数时会尝试自动检索，也可以手动输入剧名、切换来源，再点分集装填。首次跨站查询时，请核对篡改猴弹出的目标域名。
-4. 要换节目，点「弹」→「搜节目」。要用缓存，点「弹幕库」。竖屏从底部打开，横屏在右侧打开。若找不到按钮，可从篡改猴脚本菜单选择「弹幕嫁接 · 打开或收起」。
+1. 在电脑或手机网页装填弹幕，点 **播放中 → 导出接力包**。把生成的 JSON 文件传到另一台设备。
+2. 在浏览器打开同一集，点 **弹幕库 → 导入**。点「从 00:50 继续」会跳到文件中记录的时间。只想装填弹幕时，点分集标题即可。
+3. 在安卓 App 中，点 **导入 JSON / XML**。将视频调到相同时间，点悬浮球里的「同步」继续弹幕。想传回电脑时，在应用首页点 **导出本集接力包**。
 
-**手机支持范围**　腾讯视频、爱奇艺、芒果 TV、哔哩哔哩和搜狐视频。搜狐建议输入专辑 ID。手机端暂不连接自备服务。仅作用于网页顶层可识别的 HTML5 视频，视频 App、跨域内嵌播放器和系统原生全屏可能无法显示弹幕。全屏看不到时请退回网页内播放。
+接力包包含节目名、分集名、弹幕内容和播放进度。网页端会应用屏蔽规则和时间校准，安卓端会应用播放时的偏移。视频、播放网址和账号信息不会随文件传输。文件由你手动传递，分享前请检查内容。
 
-**本地数据**　手机脚本和电脑扩展可以同时使用，缓存、偏好和追剧记录各自保存，不会自动同步。手机的缓存由篡改猴管理，下载期间请保留当前页面。脚本只向列出的来源接口发起跨站请求，使用匿名请求模式。电脑端无需安装脚本，同一浏览器只启用一种方式即可。
+**漏看了刚才的弹幕？** 在浏览器的「播放中」切到「刚才 30 秒」，列表会停在刚刚过去的半分钟，视频照常播放。点时间回看对应画面，点「跟随」回到实时列表。
 
-**离线安装**　如果手机打不开安装链接，可以在电脑上下载 [脚本文件](mobile/danmaku-graft.user.js)，传到手机后在篡改猴「管理面板 → 实用工具 → 导入 → 选择文件」中选择 `.user.js` 文件。若收到的是 `.user.js.txt`，先在文件管理器中去掉末尾的 `.txt`。请勿直接从聊天预览复制整段代码。
+## 电脑浏览器
 
-**从秀看诊断版切换**　先停用「弹幕嫁接 · 秀看诊断」和「手机运行测试」，再安装或更新「弹幕嫁接」。刷新视频页，只启用一份脚本。诊断版与正式版的缓存和设置分开保存，切换前可在弹幕库导出备份。
+1. 下载并解压 [电脑扩展 ZIP](https://github.com/xingct34-pixel/danmaku-graft/releases/download/v4.1.0/Danmaku-Graft-4.1.0.zip)，将文件夹放到方便长期保留的位置。
+2. 在 Chrome 或 Edge 的扩展管理页打开开发者模式，点「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的文件夹。
+3. 刷新视频页，按 **Alt + K** 打开面板，搜节目、选来源、点分集。也可以从「弹幕库」导入已有的 XML 或 JSON。
 
-秀看影视播放页在视频加载前就可打开面板。其他 HTTPS 网站在检测到视频后显示入口。安卓 Edge 上已用秀看诊断版验证自动识别、腾讯分集弹幕、横屏全屏和触屏操作。4.0.2 沿用了该版本的兼容性调整，去掉了诊断条。以上截图来自 Chromium 触屏模拟，使用示例节目数据。
+## 安卓 Edge 网页
 
-## 电脑安装
+1. 打开 Edge 菜单中的「扩展」，安装并启用篡改猴（Tampermonkey）。如有用户脚本授权提示，请按提示开启。
+2. 用同一个 Edge 打开 [弹幕嫁接安装链接](https://raw.githubusercontent.com/xingct34-pixel/danmaku-graft/main/mobile/danmaku-graft.user.js)，在篡改猴中确认安装。也可在「管理面板 → 实用工具 → 导入」选择 [脚本文件](https://github.com/xingct34-pixel/danmaku-graft/releases/download/v4.1.0/Danmaku-Graft-4.1.0.user.js)。只方便传文本时，下载 [TXT 副本](https://github.com/xingct34-pixel/danmaku-graft/releases/download/v4.1.0/Danmaku-Graft-4.1.0.user.js.txt)，在手机文件管理器中去掉末尾的 `.txt` 再导入。
+3. 刷新 HTTPS 视频页，开始播放后点「弹」。首次跨站查询时请核对授权域名。同一网页只启用一份脚本。找不到入口时可以从篡改猴菜单打开面板。
 
-1. 选择 GitHub 的 **Code → Download ZIP**，解压。也可以直接克隆本仓库。
-2. 在 Chrome 或 Edge 的扩展管理页开启开发者模式，点「加载已解压的扩展程序」，选择包含 `manifest.json` 的文件夹。无需执行构建命令。
-3. 刷新视频页，按 **Alt + K** 打开面板，选节目和分集，或在「弹幕库」导入 XML / JSON。已安装电脑版 4.0.0 的用户无需为手机版更新或重装。
+**悬浮球手势**　拖动贴边并记住位置，双击切换弹幕显隐，按住临时清屏，松开恢复。竖屏面板从底部打开，横屏靠右显示。
 
-<img src="docs/light.png" alt="浅色弹幕搜索面板" width="340"> <img src="docs/dark.png" alt="深色弹幕搜索面板" width="340">
+手机脚本支持腾讯视频、爱奇艺、芒果 TV、哔哩哔哩和搜狐视频。仅作用于网页顶层可识别的 HTML5 视频，跨域内嵌播放器和系统原生全屏可能无法显示弹幕。缓存和设置由篡改猴保存在本机。上方界面图来自 Chromium 触屏和桌面模拟，使用示例数据。
 
-## 常用功能
+## Android 悬浮应用
+
+适用于 Android 8.0 及以上。应用本身没有联网权限，使用本机弹幕文件。在线搜节目、选集请先用浏览器版。
+
+1. [安装 APK](https://github.com/xingct34-pixel/danmaku-graft/releases/download/android-v0.3.0/Danmaku-Graft-0.3.0.apk)，导入自己的文件，或下载 [5 秒起步的接力示例](https://github.com/xingct34-pixel/danmaku-graft/releases/download/android-v0.3.0/sample-relay.json)。
+2. 在首页允许悬浮窗，点「开启悬浮弹幕」，切回视频应用。轻点「弹」可切换同步、选集和样式，长按一秒再松手可停止。
+3. 「搜索与选集」可按片名和集数组合搜索。导入内容和进度保留在本机，重复内容自动去重。切换分集后弹幕暂停，等你确认起点。手动校准或微调偏移后可以撤销。
+
+手动计时只调整弹幕，不操作其他应用的视频。自动跟随依赖播放器提供的媒体进度，需自愿开启通知使用权。单帧读时间需要另行授权，识别后请核对结果。部分视频应用限制悬浮或截屏，实际兼容性需在设备上验证。
+
+[安卓详细说明](android/手机测试说明.txt)　·　[安卓源码与构建](android/README.md)　·　[全部版本](https://github.com/xingct34-pixel/danmaku-graft/releases)
+
+## 浏览器版常用功能
 
 | 想做什么 | 在哪里操作 |
 | --- | --- |
@@ -121,6 +133,7 @@
 | `screen.js` | 视频时钟、弹幕轨道、交互、换集与分段校准 |
 | `panel.js` 和 `panel.css` | 工具栏弹窗与网页面板共用界面 |
 | `mobile/` | 手机触屏入口、篡改猴请求和存储适配，以及从共用源码生成的安装脚本 |
+| `android/` | 独立构建的安卓悬浮应用、本机弹幕库和接力包读写 |
 
 开发测试使用 Node.js 22.22 或更高版本。在仓库根目录执行 `node --test tests/*.test.mjs`。
 

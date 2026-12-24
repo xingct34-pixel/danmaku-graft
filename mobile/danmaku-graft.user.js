@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         弹幕嫁接
 // @namespace    https://github.com/xingct34-pixel/danmaku-graft
-// @version      4.0.2
+// @version      4.1.0
 // @description  在视频网页搜节目、选集并播放跨站历史弹幕
 // @license      AGPL-3.0
 // @homepageURL  https://github.com/xingct34-pixel/danmaku-graft
@@ -32,7 +32,7 @@
 // ==/UserScript==
 (()=>{var listeners=new Set;var local={async get(keys){return Object.fromEntries([keys].flat().map(k=>[k,GM_getValue("pref:"+k)]))},async set(values){const changes={};for(const[key,newValue]of Object.
 entries(values)){GM_setValue("pref:"+key,newValue);changes[key]={newValue}}for(const fn of listeners)fn(changes,"local")}};var handler;var chrome={storage:{local,onChanged:{addListener:fn=>listeners.
-add(fn)}},runtime:{id:"graft-mobile",getManifest:()=>({version:"4.0.2"}),getURL:()=>"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAK70lEQVR4AcSZWZDU1RXGT09kZ\
+add(fn)}},runtime:{id:"graft-mobile",getManifest:()=>({version:"4.1.0"}),getURL:()=>"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAK70lEQVR4AcSZWZDU1RXGT09kZ\
 wDZIZoQDVTlAZ6SFxOpSlXykKoYibtR2WQZNgPKjBIxmRgQHVA2MZYEQhRiSnhLpVIV9AV8SXwDsxlNFTsDMiPLALL0ze875989/+npkaEqjtQ595z7ne+c+91/T/d0DTV2jX+rGq7WP9dwpe25+itp5dLL7iueuJR+JX/80/TskvBfLr6YG\
 uU/vZB+8diF9HP5ovPpGfnCtrR8QVt6esG59PT8c+ln+LJ5Z9OyurPpqboz6am5Z9KTeMOc06lh9ulUP/uTVD+rtW3prJb6a8izLi/w/JNX961quJKSpSZL1j+RaZhiisQEKa+GqaiaRxLmGHNkQA6QlyKlbJh4WcqZhaYnZramx2e07NOR1\
 bzTBZqWpdsRj6Y0kfGaHAfSDcihnoBRIlXSzhPGDgWslJBDwqqC92qGEmHQMo6TgEFJAWXhjtrEJdNPpSXTW27XkXnvcAGELy0Wi3t0iOZogg5RQyVWrkdRVI5iQwFjz+rmC3vuoGG+LQkFo0WNIM7RAkWBCmi2USimtOexaSeXUihb+QJ68\
@@ -211,18 +211,19 @@ id))groups.set(id,[]);groups.get(id).push(item)}return groups}var format="danmak
 JSON.parse(raw):null;if(data?.format!==format)return[{title:name,show:"本地导入",rows:decodeFile(raw)}];if(!Array.isArray(data.entries)||!data.entries.length||data.entries.length>
 5e3)throw Error("备份格式不正确");return data.entries.map(item=>{if(typeof item?.title!=="string"||!Array.isArray(item.rows))throw Error("备份条目不正确");const rows=decodeFile(
 JSON.stringify(item.rows));if(!rows.length)throw Error("备份中有空的弹幕");return{title:item.title.trim().slice(0,180)||name,show:typeof item.show==="string"?item.show.slice(
-0,120):"本地导入",favorite:item.favorite===true,watched:item.watched===true,rows}})}async function importEntry(entry2,raw){const content=raw??JSON.stringify([entry2.show,entry2.
-title,entry2.rows]);const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(content));const key="file:"+Array.from(new Uint8Array(hash)).join("-");await rpc("impor\
-t",{key,show:{title:entry2.show},ep:{id:key,title:entry2.title},watched:entry2.watched,favorite:entry2.favorite,rows:entry2.rows})}async function exportBackup(items,progress2){const prefix='\
-{"format":"'+format+'","entries":[';const chunks=[];let length=0;for(const[i,item]of items.entries()){progress2(i+1,items.length);const{meta,lines}=await rpc("get",{key:item.key,peek:true});
-const part=new Blob([JSON.stringify({title:meta.ep.title,show:meta.show.title,favorite:!!meta.favorite,watched:!!meta.watched,rows:lines})]);length+=part.size+1;if(length+prefix.length+
-2>maxFile)throw Error("备份超过 48 MB，请分批选择导出");if(i)chunks.push(",");chunks.push(part)}const link=document.createElement("a");link.href=URL.createObjectURL(new Blob(
-[prefix,...chunks,"]}"],{type:"application/json"}));link.download="弹幕嫁接-"+new Date().toISOString().slice(0,10)+"-"+items.length+"集.json";link.click();setTimeout(()=>URL.revokeObjectURL(
-link.href),3e4)}async function renderLibrary({active,body,display,notice,guard,use,send,status,button:button3,line:line2,input:input2,tile:tile2,count:count2,el}){let archive2=await rpc(
+0,120):"本地导入",favorite:item.favorite===true,watched:item.watched===true,...Number.isFinite(item.resumeSec)&&item.resumeSec>=0&&item.resumeSec<=36e4?{resumeSec:item.resumeSec}:
+{},rows}})}async function importEntry(entry2,raw){const content=raw??JSON.stringify([entry2.show,entry2.title,entry2.rows]);const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().
+encode(content));const key="file:"+Array.from(new Uint8Array(hash)).join("-");await rpc("import",{key,show:{title:entry2.show},ep:{id:key,title:entry2.title},watched:entry2.watched,
+favorite:entry2.favorite,resumeSec:entry2.resumeSec,rows:entry2.rows})}async function exportBackup(items,progress2){const prefix='{"format":"'+format+'","entries":[';const chunks=[];
+let length=0;for(const[i,item]of items.entries()){progress2(i+1,items.length);const{meta,lines}=await rpc("get",{key:item.key,peek:true});const part=new Blob([JSON.stringify({title:meta.
+ep.title,show:meta.show.title,favorite:!!meta.favorite,watched:!!meta.watched,resumeSec:meta.resumeSec,rows:lines})]);length+=part.size+1;if(length+prefix.length+2>maxFile)throw Error(
+"备份超过 48 MB，请分批选择导出");if(i)chunks.push(",");chunks.push(part)}const link=document.createElement("a");link.href=URL.createObjectURL(new Blob([prefix,...chunks,
+"]}"],{type:"application/json"}));link.download="弹幕嫁接-"+new Date().toISOString().slice(0,10)+"-"+items.length+"集.json";link.click();setTimeout(()=>URL.revokeObjectURL(link.
+href),3e4)}async function renderLibrary({active,body,display,notice,guard,use,send,status,button:button2,line:line2,input:input2,tile:tile2,count:count2,el}){let archive2=await rpc(
 "archive");if(!active())return;const root=el("div","archive");const chosen=new Set,expanded=new Set,closed=new Set;let manage=false,mode="",busy2=false,filter="全部",undoTimer;const search=input2(
 "搜节目、分集、来源");search.type="search";const area=el("div","archive-list"),top=el("div"),undo=el("div","archive-undo");const heading=el("div"),importFiles=el("input");
 const groupControls=el("div");const hint=el("small","archive-message");hint.setAttribute("role","status");importFiles.type="file";importFiles.accept=".xml,.json";importFiles.multiple=
-true;importFiles.hidden=true;const action=(text2,fn,cls)=>button3(text2,guard(fn),cls);const toggle2=key=>{if(chosen.has(key))chosen.delete(key);else chosen.add(key)};const summary=items=>count2(
+true;importFiles.hidden=true;const action=(text2,fn,cls)=>button2(text2,guard(fn),cls);const toggle2=key=>{if(chosen.has(key))chosen.delete(key);else chosen.add(key)};const summary=items=>count2(
 items.length)+" 集 · 约 "+size(total(items));const selected=()=>archive2.items.filter(item=>chosen.has(item.key));function visible(){const q=normalized(search.value);return archive2.
 items.filter(item=>{if(filter==="已收藏"&&!item.favorite)return false;if(filter==="已看完"&&!item.watched)return false;if(filter==="本地"&&item.source!=="local")return false;
 if(filter==="最近"&&!item.lastUsed)return false;return normalized(item.show.title+item.ep.title+sourceName(item)).includes(q)}).sort((a,b)=>filter==="最近"?b.lastUsed-a.lastUsed:
@@ -239,80 +240,91 @@ return;const next=await rpc("archiveRemove",{keys:allowed.map(x=>x.key),includeF
 node.inert=true;body.scrollTop=0;try{await fn()}finally{busy2=false;for(const node of[heading,top,groupControls,area])node.inert=false;if(active())await reload()}}async function upload(files){
 if(!files.length)return;await operation(async()=>{let imported=0;const failures=[];for(const[index,f]of files.entries()){try{hint.textContent="正在导入 "+(index+1)+" / "+files.
 length;if(!/\.(xml|json)$/i.test(f.name)||f.size>maxFile)throw Error("仅支持 48 MB 内的 XML 或 JSON");const text2=await f.text();const entries=readImport(f.name,text2);for(const entry2 of entries){
-await importEntry(entry2,entries.length===1&&entry2.title===f.name?text2:void 0);imported++}}catch(e){failures.push(f.name+" · "+e.message)}}hint.textContent="已处理 "+imported+
-" 项，相同内容只保留一份"+(failures.length?"。失败 "+failures.length+" 个文件，"+failures[0]:"");mode="";filter="全部";search.value=""})}function backup(items){
-return operation(async()=>{await exportBackup(items,(i,n)=>hint.textContent="准备导出 "+i+" / "+n);hint.textContent="已生成 "+items.length+" 集 JSON 备份。导入后作为本地文件保存。"})}
-function refresh(items){const network=items.filter(x=>x.source!=="local");if(!network.length){notice("只有在线来源可更新");return}return operation(async()=>{let failed=0,reason="";
-for(const[i,item]of network.entries()){const{source,show,ep}=item;hint.textContent="更新弹幕 "+(i+1)+" / "+network.length+" · "+ep.title;try{await rpc("cache",{source,show,ep,
-refresh:true})}catch(e){failed++;reason=e.message}}hint.textContent="已更新 "+(network.length-failed)+" 集"+(failed?"，"+failed+" 集保留原缓存。"+reason:"")+"。重新加载弹幕后生效\
-。"})}function settings(){const box=el("div","archive-settings");const policy={...archive2.policy};const select=(name,key,values)=>{const field=el("select");field.setAttribute("ar\
-ia-label",name);for(const[v,label]of values){const option=el("option","",label);option.value=v;option.selected=(+policy[key]||0)===v;field.append(option)}field.onchange=()=>policy[key]=
-+field.value;return line2(el("span","",name),field)};box.append(select("未使用时长","days",[[0,"不清理"],[7,"7 天"],[30,"30 天"],[90,"90 天"]]),select("在线缓存上限",
-"limit",[[0,"不限"],[100,"100 MB"],[500,"500 MB"],[1024,"1 GB"],[2048,"2 GB"]]),select("清理已看完","watched",[[0,"关闭"],[1,"闲置一天后"]]),el("small","","打开弹幕库或新增在线\
-缓存时清理。空间按内容估算，超限时先移除最久没用的条目。收藏、本地文件受保护。"),action("保存清理规则",async()=>{const targets=cleanupKeys(
-archive2.items,policy);if(targets.size&&!confirm("新规则将移除 "+targets.size+" 集。继续保存？"))return;await chrome.storage.local.set({archivePolicy:policy});mode="";
-await reload();notice("已保存清理规则")},"primary"));return box}function drawActions(matches){groupControls.replaceChildren();if(!manage)return;const set=selected();const options=line2(
-action("全选当前",()=>selectMany(matches)),action("反选",()=>selectMany(matches,true)),action("取消选择",()=>{chosen.clear();drawList()}),el("small","","已选 "+chosen.size));
-groupControls.append(options);if(!set.length)return;const favorite=set.every(x=>x.favorite),watched=set.every(x=>x.watched);groupControls.append(line2(action(favorite?"取消收藏":
-"收藏",()=>edit(set,{favorite:!favorite})),action(watched?"未看完":"已看完",()=>edit(set,{watched:!watched})),action("更新",()=>refresh(set)),action("导出",()=>backup(set)),
-action("移除 "+chosen.size,()=>discard(set,true),"archive-danger")))}function drawList(){const matches=visible();drawActions(matches);area.replaceChildren();if(!matches.length){area.
-append(el("small","archive-empty",archive2.items.length?"没有符合条件的弹幕":"在「搜节目」选集缓存，或把 XML、JSON 文件拖到这里"));return}for(const[id,
-items]of libraryGroups(matches)){const card=el("div","archive-group"),first=items[0];const title=first.show.title||"本地导入";const opened=!closed.has(id)&&(expanded.has(id)||matches.
-length<=12||!!search.value);const fold=action((opened?"▾  ":"▸  ")+title,()=>{if(opened){expanded.delete(id);closed.add(id)}else{expanded.add(id);closed.delete(id)}drawList()},
-"archive-fold");fold.setAttribute("aria-expanded",String(opened));const row2=line2(fold,el("small","",summary(items)));if(manage){const all=items.every(x=>chosen.has(x.key));row2.append(
-action(all?"取消组":"选整组",()=>selectMany(items,all),"accent"))}card.append(row2,el("small","archive-source",sourceName(first)));if(opened)for(const item of items){const{key}=item;
-const details=[item.favorite?"已收藏":"",item.watched?"已看完":"",count2(item.count)+" 条",new Date(item.created).toLocaleDateString("zh-CN")].filter(Boolean).join(" · ");const isSelected=chosen.
+await importEntry(entry2,entries.length===1&&entry2.title===f.name&&entry2.resumeSec==null?text2:void 0);if(entry2.resumeSec!=null){const id=JSON.stringify(["local",entry2.show]);closed.
+delete(id);expanded.add(id)}imported++}}catch(e){failures.push(f.name+" · "+e.message)}}hint.textContent="已处理 "+imported+" 项，相同内容只保留一份"+(failures.length?
+"。失败 "+failures.length+" 个文件，"+failures[0]:"");mode="";filter="全部";search.value=""})}function backup(items){return operation(async()=>{await exportBackup(items,(i,n)=>hint.
+textContent="准备导出 "+i+" / "+n);hint.textContent="已生成 "+items.length+" 集 JSON 备份。导入后作为本地文件保存。"})}function refresh(items){const network=items.
+filter(x=>x.source!=="local");if(!network.length){notice("只有在线来源可更新");return}return operation(async()=>{let failed=0,reason="";for(const[i,item]of network.entries()){
+const{source,show,ep}=item;hint.textContent="更新弹幕 "+(i+1)+" / "+network.length+" · "+ep.title;try{await rpc("cache",{source,show,ep,refresh:true})}catch(e){failed++;reason=
+e.message}}hint.textContent="已更新 "+(network.length-failed)+" 集"+(failed?"，"+failed+" 集保留原缓存。"+reason:"")+"。重新加载弹幕后生效。"})}function settings(){
+const box=el("div","archive-settings");const policy={...archive2.policy};const select=(name,key,values)=>{const field=el("select");field.setAttribute("aria-label",name);for(const[v,
+label]of values){const option=el("option","",label);option.value=v;option.selected=(+policy[key]||0)===v;field.append(option)}field.onchange=()=>policy[key]=+field.value;return line2(
+el("span","",name),field)};box.append(select("未使用时长","days",[[0,"不清理"],[7,"7 天"],[30,"30 天"],[90,"90 天"]]),select("在线缓存上限","limit",[[0,"不限"],[
+100,"100 MB"],[500,"500 MB"],[1024,"1 GB"],[2048,"2 GB"]]),select("清理已看完","watched",[[0,"关闭"],[1,"闲置一天后"]]),el("small","","打开弹幕库或新增在线缓存时清理。空间按内容估算，超限时先移除最久没\
+用的条目。收藏、本地文件受保护。"),action("保存清理规则",async()=>{const targets=cleanupKeys(archive2.items,policy);if(targets.size&&!confirm("新规则将移除 "+
+targets.size+" 集。继续保存？"))return;await chrome.storage.local.set({archivePolicy:policy});mode="";await reload();notice("已保存清理规则")},"primary"));return box}
+function drawActions(matches){groupControls.replaceChildren();if(!manage)return;const set=selected();const options=line2(action("全选当前",()=>selectMany(matches)),action("反选",
+()=>selectMany(matches,true)),action("取消选择",()=>{chosen.clear();drawList()}),el("small","","已选 "+chosen.size));groupControls.append(options);if(!set.length)return;const favorite=set.
+every(x=>x.favorite),watched=set.every(x=>x.watched);groupControls.append(line2(action(favorite?"取消收藏":"收藏",()=>edit(set,{favorite:!favorite})),action(watched?"未看完":
+"已看完",()=>edit(set,{watched:!watched})),action("更新",()=>refresh(set)),action("导出",()=>backup(set)),action("移除 "+chosen.size,()=>discard(set,true),"archive-danger")))}
+function drawList(){const matches=visible();drawActions(matches);area.replaceChildren();if(!matches.length){area.append(el("small","archive-empty",archive2.items.length?"没有符合条件的弹幕":
+"在「搜节目」选集缓存，或把 XML、JSON 文件拖到这里"));return}for(const[id,items]of libraryGroups(matches)){const card=el("div","archive-group"),first=items[0];const title=first.
+show.title||"本地导入";const opened=!closed.has(id)&&(expanded.has(id)||matches.length<=12||!!search.value);const fold=action((opened?"▾  ":"▸  ")+title,()=>{if(opened){expanded.
+delete(id);closed.add(id)}else{expanded.add(id);closed.delete(id)}drawList()},"archive-fold");fold.setAttribute("aria-expanded",String(opened));const row2=line2(fold,el("small","",
+summary(items)));if(manage){const all=items.every(x=>chosen.has(x.key));row2.append(action(all?"取消组":"选整组",()=>selectMany(items,all),"accent"))}card.append(row2,el("sma\
+ll","archive-source",sourceName(first)));if(opened)for(const item of items){const{key}=item;const details=[item.favorite?"已收藏":"",item.watched?"已看完":"",item.resumeSec>0&&
+!status?.video?"接力 "+clock(item.resumeSec):"",count2(item.count)+" 条",new Date(item.created).toLocaleDateString("zh-CN")].filter(Boolean).join(" · ");const isSelected=chosen.
 has(key);const main=tile2(item.ep.title,details,manage?()=>{toggle2(key);drawList()}:status?.video?()=>use(key):()=>{mode=mode===key?"":key;redraw()});if(manage){main.setAttribute(
 "aria-pressed",String(isSelected));main.classList.toggle("match",isSelected)}const entry2=line2(main);entry2.classList.add("archive-entry");if(manage)entry2.prepend(action(isSelected?
 "✓":"○",()=>{toggle2(key);drawList()},isSelected?"chosen":"muted"));else{const star=action(item.favorite?"★":"☆",()=>edit([item],{favorite:!item.favorite}),"accent archive-\
 star");star.title=item.favorite?"取消收藏":"收藏并保护";star.setAttribute("aria-label",star.title);const more=action("•••",()=>{mode=mode===key?"":key;redraw()},"mut\
-ed");more.setAttribute("aria-label","更多操作");entry2.append(star,more)}card.append(entry2);if(!manage&&mode===key){const menu=line2();if(status?.video&&item.source!=="local")
-menu.append(action("下一集",async()=>{await send({action:"step",key,inc:1});notice("已装填下一集")}));if(item.source!=="local")menu.append(action("更新",()=>refresh([item])));
-menu.append(action(item.watched?"未看完":"已看完",()=>edit([item],{watched:!item.watched})),action("导出",()=>backup([item])),action("移除",()=>discard([item],true),"arch\
-ive-danger"));card.append(menu)}}area.append(card)}}function redraw(){heading.replaceChildren(line2(el("h2","",summary(archive2.items)),action("导入",()=>importFiles.click(),"acc\
-ent"),action(manage?"完成":"管理",()=>{manage=!manage;mode="";chosen.clear();redraw()},manage?"chosen":""),action("更多",()=>{mode=mode==="tools"?"":"tools";redraw()})));top.
-replaceChildren();if(mode==="tools"){top.append(line2(action("清理已看完",()=>discard(archive2.items.filter(x=>x.watched))),action("清空在线缓存",()=>discard(archive2.items),
-"archive-danger"),action("自动清理",()=>{mode="settings";redraw()}),action("全部移除",()=>discard(archive2.items,true),"archive-danger")))}if(mode==="settings")top.append(settings());
-const tabs2=line2(...["全部","最近","已收藏","已看完","本地"].map(label=>action(label,()=>{filter=label;chosen.clear();redraw()},filter===label?"chosen":"")));top.append(
-tabs2);if(manage){const platforms=[...new Set(archive2.items.map(x=>x.source))];if(platforms.length>1){const chips=el("div","categories");for(const source of platforms)chips.append(
-action("选 "+(sources[source]||"本地"),()=>selectMany(archive2.items.filter(x=>x.source===source))));top.append(chips)}}drawUndo();drawList()}importFiles.onchange=guard(async()=>{
-const files=[...importFiles.files];importFiles.value="";await upload(files)});root.ondragover=e=>e.preventDefault();root.ondrop=guard(async e=>{e.preventDefault();await upload([...e.
-dataTransfer.files])});search.oninput=()=>{chosen.clear();drawList()};root.append(heading,importFiles,search,top,hint,undo,groupControls,area);display(root);redraw()}async function save(info,lines){if(!lines.length)throw Error("没有可用弹幕，请尝试其他来源");const bytes2=new TextEncoder().encode(JSON.stringify(lines)).length;const saved=await writeArchive(
-(meta,data,done)=>{const lookup=meta.get(info.key);lookup.onsuccess=()=>{const old=lookup.result;if(old?.trashUntil||old&&info.source==="local"){done(old);return}const record={...info,
-bytes:bytes2,count:lines.length,created:Date.now(),favorite:old?.favorite??!!info.favorite,watched:old?.watched??!!info.watched,lastUsed:old?.lastUsed||0};meta.put(record,info.key);
-data.put(lines,info.key);done(record)}});if(info.source!=="local")await archive("prune").catch(()=>{});return saved}function archiveFlags(keys,flags){return writeArchive(meta=>{for(const id of new Set(
-keys)){const req=meta.get(id);req.onsuccess=()=>{const old=req.result;if(!old||old.trashUntil)return;for(const k of["favorite","watched"])if(typeof flags[k]==="boolean")old[k]=flags[k];
-if(flags.used)old.lastUsed=Date.now();meta.put(old,id)}}})}var sweep;async function archive(op,{keys=[],includeFiles=false,batch}={}){const{archivePolicy={}}=await chrome.storage.local.
-get("archivePolicy");const selection=new Set(keys);const changed=await writeArchive((meta,data,done)=>{const req=meta.getAll();req.onsuccess=()=>{const now=Date.now(),groups=new Map,
-items=[];const deleting=op==="archiveRemove";const auto=op==="archive"||op==="prune";const expired=auto?cleanupKeys(req.result,archivePolicy,now):new Set;const token=crypto.randomUUID();
-let affected=0;for(const item of req.result){const id=item.key;if(item.trashUntil&&item.trashUntil<=now){meta.delete(id);data.delete(id);continue}if(op==="archiveUndo"&&batch&&item.
-trashBatch===batch){delete item.trashUntil;delete item.trashBatch;item.restoredAt=now;meta.put(item,id);affected++}else if(!item.trashUntil&&!busy(id)&&(deleting&&selection.has(id)&&
-canRemove(item,includeFiles)||expired.has(id))){item.trashUntil=now+15e3;item.trashBatch=token;meta.put(item,id);affected++}if(item.trashUntil){const g=groups.get(item.trashBatch)||
-{batch:item.trashBatch,until:item.trashUntil,count:0};g.count++;groups.set(g.batch,g)}else items.push(item)}done({items:items.sort((a,b)=>b.created-a.created),groups:[...groups.values()],
-affected,policy:archivePolicy})}});clearTimeout(sweep);if(changed.groups.length){const next=Math.min(...changed.groups.map(g=>g.until));sweep=setTimeout(()=>archive("purge").catch(
-()=>{}),Math.max(0,next-Date.now())+50)}return changed}var waiting=new Map;var draining=false;var busy=key=>["loading","saving"].includes(progress(key)?.state);async function drain(){
-if(draining)return;draining=true;try{for(const[key,job]of waiting){waiting.delete(key);try{await run({...job,op:"cache"})}catch{}}}finally{draining=false}}async function run({op,source,
-q,show,ep,key,rows,refresh,keys,watched,favorite,peek,includeFiles,batch,episodes}){const api=adapters[source];if(op==="library")return(await query("info")).filter(item=>!item.trashUntil).
-sort((a,b)=>b.created-a.created);if(op==="archiveFlags")return archiveFlags(keys,{watched,favorite});if(["archive","archiveUndo","archiveRemove"].includes(op))return archive(op,{keys,
-includeFiles,batch});if(op==="get"){const[meta,lines]=await Promise.all([query("info",key),query("lines",key)]);if(!meta||!lines||meta.trashUntil)throw Error("缓存不存在");if(!peek)
-await archiveFlags([key],{used:true});return{meta,lines}}if(op==="delete")return archive("archiveRemove",{keys:[key],includeFiles:true});if(op==="import")return save({source:"local",
-show,ep,key,watched,favorite},ordered(rows));if(op==="progress"){if(key)return waiting.get(key)||progress(key);return[...progress().filter(x=>!waiting.has(x.key)),...waiting.values()]}
-if(op==="cancel")return waiting.delete(key)||cancel(key);if(op==="quality"){const item=await query("info",key);if(!item||item.trashUntil)throw Error("请先缓存");return{key,count:item.
-count,quality:item.quality||quality(await query("lines",key),item.ep.duration)}}if(!Object.hasOwn(adapters,source))throw Error("未知来源");if(op==="search")return api.search(q);
-if(op==="list")return api.list(show);if(op==="queue"){const saved=new Set((await query("info")).map(x=>x.key));let added=0;for(const ep2 of episodes){const key2=safeId(source,show.
-id,ep2.id);if(!saved.has(key2)&&!busy(key2)&&!waiting.has(key2)){waiting.set(key2,{key:key2,source,show,ep:ep2,state:"waiting",done:0,total:0,count:0});added++}}drain();return added}
-if(op==="cache"){const id=safeId(source,show.id,ep.id);const stored=await query("info",id);if(stored?.trashUntil)throw Error("正在移除，请在弹幕库撤销或稍后重试");
-if(!refresh&&stored)return id;waiting.delete(id);return download({source,show,ep,key:id},api,save)}throw Error("未知操作")}chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
-if(sender.id!==chrome.runtime.id||!msg.op)return;run(msg).then(value=>reply({value}),e=>reply({error:e.message}));return true});function positionSheet(host,root){const css=document.createElement("style");css.textContent=`
+ed");more.setAttribute("aria-label","更多操作");entry2.append(star,more)}card.append(entry2);if(!manage&&item.resumeSec>0&&status?.video){const resume=action("从 "+clock(item.
+resumeSec)+" 继续",()=>use(key,"replace",true),"chosen");resume.title="加载弹幕并跳到接力进度，点上方标题可只加载弹幕";const bar=line2(resume,el("small","",
+"点标题仅加载弹幕"));bar.classList.add("archive-resume");card.append(bar)}if(!manage&&mode===key){const menu=line2();if(status?.video&&item.source!=="local")menu.append(action(
+"下一集",async()=>{await send({action:"step",key,inc:1});notice("已装填下一集")}));if(item.source!=="local")menu.append(action("更新",()=>refresh([item])));menu.append(action(
+item.watched?"未看完":"已看完",()=>edit([item],{watched:!item.watched})),action("导出",()=>backup([item])),action("移除",()=>discard([item],true),"archive-danger"));card.
+append(menu)}}area.append(card)}}function redraw(){heading.replaceChildren(line2(el("h2","",summary(archive2.items)),action("导入",()=>importFiles.click(),"accent"),action(manage?
+"完成":"管理",()=>{manage=!manage;mode="";chosen.clear();redraw()},manage?"chosen":""),action("更多",()=>{mode=mode==="tools"?"":"tools";redraw()})));top.replaceChildren();if(mode===
+"tools"){top.append(line2(action("清理已看完",()=>discard(archive2.items.filter(x=>x.watched))),action("清空在线缓存",()=>discard(archive2.items),"archive-danger"),action(
+"自动清理",()=>{mode="settings";redraw()}),action("全部移除",()=>discard(archive2.items,true),"archive-danger")))}if(mode==="settings")top.append(settings());const tabs2=line2(
+...["全部","最近","已收藏","已看完","本地"].map(label=>action(label,()=>{filter=label;chosen.clear();redraw()},filter===label?"chosen":"")));top.append(tabs2);if(manage){
+const platforms=[...new Set(archive2.items.map(x=>x.source))];if(platforms.length>1){const chips=el("div","categories");for(const source of platforms)chips.append(action("选 "+(sources[source]||
+"本地"),()=>selectMany(archive2.items.filter(x=>x.source===source))));top.append(chips)}}drawUndo();drawList()}importFiles.onchange=guard(async()=>{const files=[...importFiles.files];
+importFiles.value="";await upload(files)});root.ondragover=e=>e.preventDefault();root.ondrop=guard(async e=>{e.preventDefault();await upload([...e.dataTransfer.files])});search.oninput=
+()=>{chosen.clear();drawList()};root.append(heading,importFiles,search,top,hint,undo,groupControls,area);display(root);redraw()}async function save(info,lines){if(!lines.length)throw Error("没有可用弹幕，请尝试其他来源");const bytes2=new TextEncoder().encode(JSON.stringify(lines)).length;const saved=await writeArchive(
+(meta,data,done)=>{const lookup=meta.get(info.key);lookup.onsuccess=()=>{const old=lookup.result;if(old?.trashUntil){done(old);return}if(old&&info.source==="local"){if(info.resumeSec!=
+null&&info.resumeSec!==old.resumeSec){old.resumeSec=info.resumeSec;meta.put(old,info.key)}done(old);return}const record={...info,bytes:bytes2,count:lines.length,created:Date.now(),
+favorite:old?.favorite??!!info.favorite,watched:old?.watched??!!info.watched,lastUsed:old?.lastUsed||0};meta.put(record,info.key);data.put(lines,info.key);done(record)}});if(info.source!==
+"local")await archive("prune").catch(()=>{});return saved}function archiveFlags(keys,flags){return writeArchive(meta=>{for(const id of new Set(keys)){const req=meta.get(id);req.onsuccess=
+()=>{const old=req.result;if(!old||old.trashUntil)return;for(const k of["favorite","watched"])if(typeof flags[k]==="boolean")old[k]=flags[k];if(flags.used)old.lastUsed=Date.now();meta.
+put(old,id)}}})}var sweep;async function archive(op,{keys=[],includeFiles=false,batch}={}){const{archivePolicy={}}=await chrome.storage.local.get("archivePolicy");const selection=new Set(
+keys);const changed=await writeArchive((meta,data,done)=>{const req=meta.getAll();req.onsuccess=()=>{const now=Date.now(),groups=new Map,items=[];const deleting=op==="archiveRemove";
+const auto=op==="archive"||op==="prune";const expired=auto?cleanupKeys(req.result,archivePolicy,now):new Set;const token=crypto.randomUUID();let affected=0;for(const item of req.result){
+const id=item.key;if(item.trashUntil&&item.trashUntil<=now){meta.delete(id);data.delete(id);continue}if(op==="archiveUndo"&&batch&&item.trashBatch===batch){delete item.trashUntil;delete item.
+trashBatch;item.restoredAt=now;meta.put(item,id);affected++}else if(!item.trashUntil&&!busy(id)&&(deleting&&selection.has(id)&&canRemove(item,includeFiles)||expired.has(id))){item.
+trashUntil=now+15e3;item.trashBatch=token;meta.put(item,id);affected++}if(item.trashUntil){const g=groups.get(item.trashBatch)||{batch:item.trashBatch,until:item.trashUntil,count:0};
+g.count++;groups.set(g.batch,g)}else items.push(item)}done({items:items.sort((a,b)=>b.created-a.created),groups:[...groups.values()],affected,policy:archivePolicy})}});clearTimeout(
+sweep);if(changed.groups.length){const next=Math.min(...changed.groups.map(g=>g.until));sweep=setTimeout(()=>archive("purge").catch(()=>{}),Math.max(0,next-Date.now())+50)}return changed}
+var waiting=new Map;var draining=false;var busy=key=>["loading","saving"].includes(progress(key)?.state);async function drain(){if(draining)return;draining=true;try{for(const[key,job]of waiting){
+waiting.delete(key);try{await run({...job,op:"cache"})}catch{}}}finally{draining=false}}async function run({op,source,q,show,ep,key,rows,resumeSec,refresh,keys,watched,favorite,peek,
+includeFiles,batch,episodes}){const api=adapters[source];if(op==="library")return(await query("info")).filter(item=>!item.trashUntil).sort((a,b)=>b.created-a.created);if(op==="arch\
+iveFlags")return archiveFlags(keys,{watched,favorite});if(["archive","archiveUndo","archiveRemove"].includes(op))return archive(op,{keys,includeFiles,batch});if(op==="get"){const[meta,
+lines]=await Promise.all([query("info",key),query("lines",key)]);if(!meta||!lines||meta.trashUntil)throw Error("缓存不存在");if(!peek)await archiveFlags([key],{used:true});return{
+meta,lines}}if(op==="delete")return archive("archiveRemove",{keys:[key],includeFiles:true});if(op==="import")return save({source:"local",show,ep,key,watched,favorite,resumeSec},ordered(
+rows));if(op==="progress"){if(key)return waiting.get(key)||progress(key);return[...progress().filter(x=>!waiting.has(x.key)),...waiting.values()]}if(op==="cancel")return waiting.delete(
+key)||cancel(key);if(op==="quality"){const item=await query("info",key);if(!item||item.trashUntil)throw Error("请先缓存");return{key,count:item.count,quality:item.quality||quality(
+await query("lines",key),item.ep.duration)}}if(!Object.hasOwn(adapters,source))throw Error("未知来源");if(op==="search")return api.search(q);if(op==="list")return api.list(show);
+if(op==="queue"){const saved=new Set((await query("info")).map(x=>x.key));let added=0;for(const ep2 of episodes){const key2=safeId(source,show.id,ep2.id);if(!saved.has(key2)&&!busy(
+key2)&&!waiting.has(key2)){waiting.set(key2,{key:key2,source,show,ep:ep2,state:"waiting",done:0,total:0,count:0});added++}}drain();return added}if(op==="cache"){const id=safeId(source,
+show.id,ep.id);const stored=await query("info",id);if(stored?.trashUntil)throw Error("正在移除，请在弹幕库撤销或稍后重试");if(!refresh&&stored)return id;waiting.delete(
+id);return download({source,show,ep,key:id},api,save)}throw Error("未知操作")}chrome.runtime.onMessage.addListener((msg,sender,reply)=>{if(sender.id!==chrome.runtime.id||!msg.op)
+return;run(msg).then(value=>reply({value}),e=>reply({error:e.message}));return true});var sheetChanged;function onSheetChange(fn){sheetChanged=fn}function viewportRect(){const v=window.visualViewport;return{x:v?.offsetLeft||0,y:v?.offsetTop||0,width:v?.width||innerWidth,
+height:v?.height||innerHeight}}function positionSheet(host,root){const css=document.createElement("style");css.textContent=`
     .stage:not(:has(.dock button)), .stage:has(~ .pane) .dock { display:none }
-    .pane { left:50%; top:auto; bottom:var(--gap); transform:translateX(-50%) }
-    .dock { left:6px; bottom:8px; flex-wrap:nowrap; overflow-x:auto; pointer-events:auto }
-    .dock button { flex:none; min-height:36px }
+    .pane { left:var(--center); top:auto; bottom:var(--gap); transform:translateX(-50%) }
+    .dock { left:max(6px,env(safe-area-inset-left)); bottom:max(8px,env(safe-area-inset-bottom));
+      flex-wrap:nowrap; overflow-x:auto; pointer-events:auto; scrollbar-width:none }
+    .dock button { flex:none; min-height:38px; min-width:38px; touch-action:manipulation }
+    .dock.recovery { flex-wrap:wrap; bottom:12% }
     @media(orientation:landscape) {
-      .pane { left:auto; right:env(safe-area-inset-right); transform:none }
-    }`;root.append(css);const viewport=window.visualViewport;const resize=()=>{const height=viewport?.height||innerHeight;host.style.setProperty("--available",height+"px");host.style.
-setProperty("--gap",Math.max(0,host.clientHeight-height-(viewport?.offsetTop||0))+"px")};resize();viewport?.addEventListener("resize",resize);viewport?.addEventListener("scroll",resize);
-window.addEventListener("resize",resize);const fs=document.fullscreenElement;if(fs&&fs.tagName!=="VIDEO")fs.append(host)}function finite(n,max=86400){if(!Number.isFinite(n)||Math.abs(n)>max)throw Error("数值超出范围");return n}function timeline(value){if(!value||!Array.isArray(value.cuts)||value.
+      .pane { left:auto; right:max(var(--end),env(safe-area-inset-right)); transform:none }
+    }`;root.append(css);const viewport=window.visualViewport;let frame;const resize=()=>{const{x,y,width,height}=viewportRect();host.style.setProperty("--sheet-width",width+"px");host.
+style.setProperty("--center",x+width/2+"px");host.style.setProperty("--end",Math.max(0,host.clientWidth-width-x)+"px");host.style.setProperty("--available",height+"px");host.style.
+setProperty("--gap",Math.max(0,host.clientHeight-height-y)+"px");cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{const field=root.querySelector(".pane")?.shadowRoot?.activeElement;
+const section=field?.closest("section");if(!section||!field.matches("input,textarea,select"))return;const r=field.getBoundingClientRect(),a=section.getBoundingClientRect();if(r.bottom>
+a.bottom-6)section.scrollTop+=r.bottom-a.bottom+6;else if(r.top<a.top+6)section.scrollTop+=r.top-a.top-6})};new MutationObserver(()=>{resize();sheetChanged?.()}).observe(root,{childList:true});
+resize();viewport?.addEventListener("resize",resize);viewport?.addEventListener("scroll",resize);window.addEventListener("resize",resize);const fs=document.fullscreenElement;if(fs&&
+fs.tagName!=="VIDEO")fs.append(host)}function finite(n,max=86400){if(!Number.isFinite(n)||Math.abs(n)>max)throw Error("数值超出范围");return n}function timeline(value){if(!value||!Array.isArray(value.cuts)||value.
 cuts.length>500)throw Error("时间轴格式错误");const rate=finite(value.rate??1);if(rate<.5||rate>2)throw Error("两点校准跨度不合理，请重新选点");const cuts=value.
 cuts.map(({at,delay})=>({at:finite(at),delay:finite(delay)}));if(cuts.some(({at},i)=>at<0||i&&at<=cuts[i-1].at))throw Error("校准点顺序错误");return{offset:finite(value.offset),
 rate,cuts}}function commentTime(map,t){let delay=map.offset;for(const x of map.cuts){if(x.at>t)break;delay=x.delay}return map.rate*t-delay}function videoTime(map,t,now=0){let best=Infinity,
@@ -334,70 +346,88 @@ test(text2))return true;if(options.spoilers>=2&&/下一集|后来|别急|前方|
 test(text2)))return true;for(let i=0;rules.size&&i<text2.length;i++){if(rules.get(text2[i])?.some(word=>text2.startsWith(word,i)))return true}return false}}function nearLines(list,at,query2,page=0,noSpoilers=false){
 const end=noSpoilers?indexAt(list,at+.01):list.length;let start=indexAt(list,at);if(query2){const matches=[];for(let i=0;i<end;i++)if(list[i][1].includes(query2))matches.push(list[i]);
 const nearest=indexAt(matches,at);start=Math.max(0,Math.min(Math.max(0,matches.length-20),nearest-10)+page*20);if(start>=matches.length)start=Math.max(0,matches.length-20);return{rows:matches.
-slice(start,start+20),total:matches.length,start}}start=Math.max(0,start-(noSpoilers?20:2));return{rows:list.slice(start,Math.min(end,start+20)),total:end,start}}function download2(name,value){
-const a=document.createElement("a");const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:"application/json"}));a.href=url;a.download=name+".json";a.click();setTimeout(
-()=>URL.revokeObjectURL(url),3e4)}function fileButton(ui,title,fn){return ui.button(title,()=>{const file=document.createElement("input");file.type="file";file.accept=".json,.txt";
-file.onchange=ui.guard(async()=>{const f=file.files[0];if(!f)return;if(f.size>512e3)throw Error("请选择小于 500 KB 的文件");await fn(await f.text())});file.click()})}function disclosure(ui,label){
-const box=ui.el("details","playfold");box.append(ui.el("summary","",label));return box}function renderPlaybackSettings(ui){const{prefs,save:save2,body,el,line:line2,button:button3,notice,send,guard}=ui;const options=(label,key,items)=>line2(el("h2","",label),...items.
-map(([value,text2])=>button3(text2,()=>save2({[key]:value}),prefs[key]===value?"chosen":"")));const range=el("input");range.type="range";range.min="20";range.max="100";range.step="\
+slice(start,start+20),total:matches.length,start}}start=Math.max(0,start-(noSpoilers?20:2));return{rows:list.slice(start,Math.min(end,start+20)),total:end,start}}function*mappedLines(list,map,from,until){
+let count2=0;for(let i=-1;i<map.cuts.length;i++){const seg=map.cuts[i];const start=Math.max(from,seg?.at??0);const end=Math.min(until,map.cuts[i+1]?.at??Infinity);if(start>=end)continue;
+const delay=seg?.delay??map.offset;const stop=indexAt(list,map.rate*end-delay);for(let j=indexAt(list,map.rate*start-delay);j<stop;j++){if(++count2>15e4)throw Error("超过 15 万条，请减少叠加\
+的分集或增加屏蔽规则");yield[Math.max(0,(list[j][0]+delay)/map.rate),list[j]]}}}function recapLines(list,map,end,page=0){const start=Math.max(0,end-30);const matches=[];for(const[
+at,[s,text2]]of mappedLines(list,map,start,end+1e-6)){if(at<=end)matches.push([s,text2,false,at])}const total2=matches.length;const last2=Math.max(0,Math.ceil(total2/20)-1);const current=Math.
+min(last2,Math.max(0,Math.trunc(page)||0));const to=total2-current*20;return{rows:matches.slice(Math.max(0,to-20),to),start,end,total:total2,current,last:last2}}function makeHandoff(meta,list,map,time){
+if(!Number.isFinite(time)||time<0||time>36e4)throw Error("当前进度无法接力");let chars=0;const rows=[];for(const[at,[,text2,rgb,mode]]of mappedLines(list,map,0,Infinity)){if((chars+=
+text2.length)>5e6)throw Error("超过 500 万字，请减少叠加的分集");if(at>36e4)throw Error("弹幕时间超过 100 小时，请检查校准");rows.push([Math.round(at*1e3)/
+1e3,text2,rgb,mode])}if(!rows.length)throw Error("当前没有可导出的弹幕，请检查屏蔽和时间轴");const entry2={show:String(meta.show.title||"本地导入").slice(0,
+120),title:String(meta.ep.title||"接力").slice(0,180),resumeSec:Math.floor(time*1e3)/1e3,rows};const json=JSON.stringify({format:"danmaku-graft/1",entries:[entry2]});if(new TextEncoder().
+encode(json).length>16*1024*1024)throw Error("接力包超过安卓端 16 MB 上限，请减少叠加的分集");return{json,count:rows.length,time:entry2.resumeSec}}function download2(name,value){
+const a=document.createElement("a");const url=URL.createObjectURL(new Blob([typeof value==="string"?value:JSON.stringify(value,null,2)],{type:"application/json"}));a.href=url;a.download=
+name+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),3e4)}function fileButton(ui,title,fn){return ui.button(title,()=>{const file=document.createElement("input");file.type=
+"file";file.accept=".json,.txt";file.onchange=ui.guard(async()=>{const f=file.files[0];if(!f)return;if(f.size>512e3)throw Error("请选择小于 500 KB 的文件");await fn(await f.
+text())});file.click()})}function disclosure(ui,label){const box=ui.el("details","playfold");box.append(ui.el("summary","",label));return box}function renderPlaybackSettings(ui){const{prefs,save:save2,body,el,line:line2,button:button2,notice,send,guard}=ui;const options=(label,key,items)=>line2(el("h2","",label),...items.
+map(([value,text2])=>button2(text2,()=>save2({[key]:value}),prefs[key]===value?"chosen":"")));const range=el("input");range.type="range";range.min="20";range.max="100";range.step="\
 5";range.value=prefs.opacity;range.setAttribute("aria-label","弹幕不透明度");const percent=el("small","",range.value+"%");range.oninput=()=>percent.textContent=range.value+"%";
 range.onchange=()=>save2({opacity:+range.value});body.append(line2(el("h2","","不透明度"),range,percent),options("范围","portion",[[25,"¼ 屏"],[50,"半屏"],[75,"¾ 屏"],[
-100,"全屏"]]),options("位置","area",[["top","上方"],["center","居中"],["bottom","下方"]]),line2(...[["pauseFade","暂停淡化"]].map(([key,name])=>button3(name,()=>save2(
+100,"全屏"]]),options("位置","area",[["top","上方"],["center","居中"],["bottom","下方"]]),line2(...[["pauseFade","暂停淡化"]].map(([key,name])=>button2(name,()=>save2(
 {[key]:!prefs[key]}),prefs[key]?"chosen":""))));if(prefs.packs.includes(0))body.append(options("防剧透","spoilers",[[0,"基础"],[1,"标准"],[2,"严格"]]));const rules=disclosure(
 ui,"屏蔽词管理");body.append(rules);rules.ontoggle=guard(async()=>{if(!rules.open)return;const current=await send({action:"now"}).catch(()=>({}));await renderRules(ui,rules,current)})}
-async function renderRules(ui,box,current){const{button:button3,line:line2,input:input2,el,notice,guard}=ui;const keys=scopeKeys(current);const scopes=[["global","全局"],...current?.
+async function renderRules(ui,box,current){const{button:button2,line:line2,input:input2,el,notice,guard}=ui;const keys=scopeKeys(current);const scopes=[["global","全局"],...current?.
 key?[["season","本季"],["episode","本集"]]:[]];const tools=el("div","playrules");box.querySelector(".playrules")?.remove();box.append(tools);const tabs2=el("div","categories"),
 rows=el("div");const field=input2("搜索或添加文字");let scope="global",words=[],undo=null;const selected=new Set;async function get2(scope2){return scope2==="global"?(await preferences()).
 block:(await chrome.storage.local.get(keys[scope2]))[keys[scope2]]||[]}async function change(fn){const previous=await get2(scope);const next=ruleWords(fn(previous));if(scope==="glo\
 bal")await chrome.storage.local.set({prefs:{...await preferences(),block:next}});else await chrome.storage.local.set({[keys[scope]]:next});undo=previous;words=next;selected.clear();
-draw()}function draw(){tabs2.replaceChildren(...scopes.map(([id,title])=>button3(title,guard(async()=>{const next=await get2(id);scope=id;undo=null;words=next;selected.clear();field.
+draw()}function draw(){tabs2.replaceChildren(...scopes.map(([id,title])=>button2(title,guard(async()=>{const next=await get2(id);scope=id;undo=null;words=next;selected.clear();field.
 value="";draw()}),scope===id?"chosen":"")));const matched=words.filter(t=>t.includes(field.value.trim()));const all=matched.length&&matched.every(w=>selected.has(w));const actions=line2(
-button3(all?"取消全选":"全选结果",()=>{for(const w of matched)if(all)selected.delete(w);else selected.add(w);draw()}),button3("移除 "+selected.size,guard(async()=>{if(!selected.
-size)return notice("请先勾选");await change(list=>list.filter(w=>!selected.has(w)))})),button3("撤销",guard(async()=>{if(!undo)return notice("没有可撤销的更改");await change(
+button2(all?"取消全选":"全选结果",()=>{for(const w of matched)if(all)selected.delete(w);else selected.add(w);draw()}),button2("移除 "+selected.size,guard(async()=>{if(!selected.
+size)return notice("请先勾选");await change(list=>list.filter(w=>!selected.has(w)))})),button2("撤销",guard(async()=>{if(!undo)return notice("没有可撤销的更改");await change(
 ()=>undo);undo=null})));rows.replaceChildren(actions,...matched.map(word=>{const item=el("label","playcheck");const check=el("input");check.type="checkbox";check.checked=selected.has(
 word);check.onchange=()=>{if(check.checked)selected.add(word);else selected.delete(word);draw()};item.append(check,el("span","",word));return item}))}words=await get2(scope);field.
-oninput=draw;tools.append(tabs2,line2(field,button3("添加",guard(async()=>{const w=field.value.trim();if(!w)return;field.value="";await change(a=>[...a,w])}))),el("small","hint",
+oninput=draw;tools.append(tabs2,line2(field,button2("添加",guard(async()=>{const w=field.value.trim();if(!w)return;field.value="";await change(a=>[...a,w])}))),el("small","hint",
 "默认按原文匹配。简易正则示例「正则:^前方.*预警$」。导入会合并当前范围，支持每行一词或 JSON 数组。"),line2(fileButton(ui,"导入",async text2=>{
-const a=parseRuleFile(text2);await change(old=>[...old,...a]);notice("已合并屏蔽词")}),button3("导出",()=>download2("弹幕嫁接-屏蔽词",words))),rows);draw()}async function renderPlaying(ui){
-const{active,host,display,notice,send,line:line2,input:input2,el,button:button3,route,guard}=ui;let info=await send({action:"now"}).catch(()=>({}));if(!active())return;if(!info?.title){
-display(el("h2","","当前没有装填弹幕"),el("small","hint","在视频页选一集，或从弹幕库继续观看。"),line2(button3("搜节目",()=>route(0),"primary"),button3(
+const a=parseRuleFile(text2);await change(old=>[...old,...a]);notice("已合并屏蔽词")}),button2("导出",()=>download2("弹幕嫁接-屏蔽词",words))),rows);draw()}async function renderPlaying(ui){
+const{active,host,display,notice,send,line:line2,input:input2,el,button:button2,route,guard}=ui;let info=await send({action:"now"}).catch(()=>({}));if(!active())return;if(!info?.title){
+display(el("h2","","当前没有装填弹幕"),el("small","hint","在视频页选一集，或从弹幕库继续观看。"),line2(button2("搜节目",()=>route(0),"primary"),button2(
 "打开弹幕库",()=>route(1))));return}const{key}=info;const call=(action2,fields={})=>send({action:action2,...fields,forKey:key});const title=el("h2","ellipsis",info.title);title.
-title=info.title;const hide=button3("",guard(async()=>{await call("hide");await sync()}));const stop=button3("停止",guard(async()=>{await call("stop");route(2)}),"muted");stop.title=
+title=info.title;const hide=button2("",guard(async()=>{await call("hide");await sync()}));const stop=button2("停止",guard(async()=>{await call("stop");route(2)}),"muted");stop.title=
 "停止本次弹幕，不移除缓存";const timing=el("b","playvalue"),field=input2("搜一句弹幕，点对齐同步画面");const calibrator=disclosure(ui,"精细校准与时间轴");
 const status=el("small","hint");const detail=el("div","playcuts");const marks=disclosure(ui,"我的书签");const stars=el("div","playstars");const rules=disclosure(ui,"屏蔽与管理");
 const rows=el("div","playrows"),pager=el("div");const actions=el("div","categories");const choices=el("div","categories");const tip=el("small","hint");let scope="episode",firstPoint=null,
-page=0,serial=0;const action=(name,fields={},message="")=>guard(async()=>{await call(name,fields);if(message)notice(message);await sync()});const seek=t=>button3(clock(t),action("s\
-eek",{t}),"muted");function blockChoices(){choices.replaceChildren(...[["episode","仅本集"],["season","本季"],["global","全局"]].map(([id,label])=>button3(label,()=>{scope=id;
-blockChoices()},scope===id?"chosen":"")))}blockChoices();rules.append(el("small","hint","下方弹幕列表点「屏蔽」时应用到"),choices,button3("撤销上次屏蔽",action(
+page=0,serial=0;const action=(name,fields={},message="")=>guard(async()=>{await call(name,fields);if(message)notice(message);await sync()});const seek=t=>button2(clock(t),action("s\
+eek",{t}),"muted");function blockChoices(){choices.replaceChildren(...[["episode","仅本集"],["season","本季"],["global","全局"]].map(([id,label])=>button2(label,()=>{scope=id;
+blockChoices()},scope===id?"chosen":"")))}blockChoices();rules.append(el("small","hint","下方弹幕列表点「屏蔽」时应用到"),choices,button2("撤销上次屏蔽",action(
 "undoBlock",{},"已撤销屏蔽")));rules.ontoggle=guard(async()=>{if(rules.open)await renderRules(ui,rules,info)});function redraw(){title.textContent=title.title=info.title;hide.
 textContent=info.hidden?"恢复":"隐藏";timing.textContent=(info.offset>0?"+":"")+info.offset.toFixed(1)+" 秒";const map=info.timeline;const current=map.rate===1?"正常速度":
 "比例 "+map.rate.toFixed(4);status.textContent=current+" · "+map.cuts.length+" 个分段点 · 本季默认 "+info.seasonOffset.toFixed(1)+" 秒";tip.textContent=firstPoint?"第一个\
 点已记下。找到相隔至少 10 秒的另一画面，点对应弹幕的「第二点」。":"点「对齐」只校准此刻以后的片段。两点校准修正整体漂移，会替换原分段，可撤销。";
-actions.replaceChildren(button3(firstPoint?"取消两点":"两点校准",()=>{firstPoint=firstPoint?null:{};redraw();update2()},firstPoint?"chosen":""),button3("用于本季",action(
-"applySeason",{},"本集基础偏移已作为本季默认值")),button3("重置本集",action("reset",{},"已重置本集时间轴")));if(firstPoint&&!("at"in firstPoint))tip.textContent=
-"在第一个画面暂停，点对应弹幕的「第一点」。";detail.replaceChildren(...map.cuts.map((cut,i)=>line2(button3(clock(cut.at),action("seekVideo",{at:cut.at}),"accen\
-t"),el("span","",cut.delay.toFixed(2)+" 秒"),button3("删除该点",action("removeCut",{i}),"muted"))));stars.replaceChildren(...info.stars.map(({t,text:text2})=>line2(seek(t),el(
-"span","",text2),button3("移除",action("unstar",{t,str:text2}),"muted"))));if(!info.stars.length)stars.append(el("small","hint","在弹幕旁点 ☆ 收藏，再点时间跳转。"));
+actions.replaceChildren(button2(firstPoint?"取消两点":"两点校准",()=>{firstPoint=firstPoint?null:{};redraw();update2()},firstPoint?"chosen":""),button2("用于本季",action(
+"applySeason",{},"本集基础偏移已作为本季默认值")),button2("重置本集",action("reset",{},"已重置本集时间轴")));if(firstPoint&&!("at"in firstPoint))tip.textContent=
+"在第一个画面暂停，点对应弹幕的「第一点」。";detail.replaceChildren(...map.cuts.map((cut,i)=>line2(button2(clock(cut.at),action("seekVideo",{at:cut.at}),"accen\
+t"),el("span","",cut.delay.toFixed(2)+" 秒"),button2("删除该点",action("removeCut",{i}),"muted"))));stars.replaceChildren(...info.stars.map(({t,text:text2})=>line2(seek(t),el(
+"span","",text2),button2("移除",action("unstar",{t,str:text2}),"muted"))));if(!info.stars.length)stars.append(el("small","hint","在弹幕旁点 ☆ 收藏，再点时间跳转。"));
 marks.querySelector("summary").textContent="我的书签 · "+info.stars.length}async function sync(){const latest=await send({action:"now"});if(!active())return;if(latest.key!==key)
-return route(2);info=latest;redraw();await update2()}const fine=line2(...[-5,-1,1,5].map(delta=>button3((delta>0?"+":"")+delta+" 秒",action("shift",{delta}))));calibrator.append(status,
-fine,actions,tip,detail,line2(button3("恢复本季默认",action("inherit")),fileButton(ui,"导入",async text2=>{const d=JSON.parse(text2);if(d.format!=="dg-clock-1")throw Error(
+return route(2);info=latest;redraw();await update2()}const fine=line2(...[-5,-1,1,5].map(delta=>button2((delta>0?"+":"")+delta+" 秒",action("shift",{delta}))));calibrator.append(status,
+fine,actions,tip,detail,line2(button2("恢复本季默认",action("inherit")),fileButton(ui,"导入",async text2=>{const d=JSON.parse(text2);if(d.format!=="dg-clock-1")throw Error(
 "不是可用的时间轴文件");if(d.key!==key&&!confirm("此文件来自其他分集，仍应用到当前集？"))return;const map=timeline(d.timeline);if(d.key===key&&d.combination?.
 length&&confirm("时间轴包含拼接或叠加记录。使用已缓存的分集还原？取消则只导入校准。")){try{await call("restoreMix",{items:d.combination})}catch(e){
-throw Error("还原失败，请先缓存对应分集。"+e.message)}}await call("importTime",{map});await sync();notice("已导入，可撤销")}),button3("导出",()=>download2("弹\
+throw Error("还原失败，请先缓存对应分集。"+e.message)}}await call("importTime",{map});await sync();notice("已导入，可撤销")}),button2("导出",()=>download2("弹\
 幕嫁接-时间轴",{format:"dg-clock-1",key,timeline:info.timeline,combination:info.combination}))));marks.append(stars);function align(t){return guard(async()=>{if(!firstPoint)await call(
 "align",{t});else{const point={at:(await call("now")).time,t};if(firstPoint.at==null){firstPoint=point;redraw();await update2();return}await call("linear",{points:[firstPoint,point]});
-firstPoint=null}await sync();notice("本集已校准，可撤销")})}const follow2=button3("跟随",()=>{field.value="";page=0;update2()},"accent");const update2=guard(async()=>{if(!active())
-return;const token=++serial;const response=await send({action:"near",q:field.value.trim(),page});if(!active()||serial!==token)return;if(response?.key!==key)return route(2);const{rows:comments,
-start,total:total2}=response;pager.replaceChildren();if(field.value.trim()){const prev=button3("前一组",()=>{page--;update2()}),next=button3("后一组",()=>{page++;update2()});
-prev.disabled=!start;next.disabled=start+comments.length>=total2;pager.append(line2(el("span","",total2?start+1+"–"+(start+comments.length)+" / "+total2:"没有匹配弹幕"),prev,
-next))}rows.replaceChildren(...comments.map(([t,str,on])=>{const added=info.stars.some(x=>x.t===t&&x.text===str);const star=button3(added?"★":"☆",action(added?"unstar":"star",{
-t,str}),"accent");star.title=added?"移除书签":"收藏到本集书签";const block=button3("屏蔽",guard(async()=>{await call("block",{str,scope});await sync();if(rules.open)await renderRules(
-ui,rules,info);const undo=button3("撤销",guard(async()=>{await call("undoBlock");await sync();if(rules.open)await renderRules(ui,rules,info)}),"accent");pager.prepend(line2(el("s\
-pan","","已屏蔽该内容"),undo))}),"muted");block.title={global:"全局屏蔽",episode:"仅本集屏蔽",season:"本季屏蔽"}[scope];return line2(seek(t),el("span",on?"active\
-Text":"",str),star,button3(!firstPoint?"对齐":firstPoint.at==null?"第一点":"第二点",align(t),"accent"),block)}))});const shift=delta=>button3((delta>0?"+":"")+delta+" 秒",
-action("shift",{delta}));display(line2(title,hide,stop),line2(shift(-.5),timing,shift(.5),button3("撤销校准",action("undoTime"))),calibrator,marks,rules,line2(field,follow2),pager,
-rows);redraw();field.oninput=()=>{page=0;update2()};await update2();const interval=setInterval(()=>{if(!active()||!host.isConnected)return clearInterval(interval);if(!field.value&&
-!rows.matches(":hover")&&!rows.matches(":focus-within"))update2()},1050)}var followKey=(source,show)=>safeId(source,show.id);var follows=async()=>(await chrome.storage.local.get("follows")).follows||[];async function saveFollow(item,remove=false){const key=followKey(
+firstPoint=null}await sync();notice("本集已校准，可撤销")})}let recap=null;const relay=button2("导出接力包",guard(async()=>{relay.disabled=true;try{const pack=await call(
+"handoff");const label=info.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g,"").slice(0,42);download2("弹幕接力-"+label+"-"+clock(pack.time).replace(":","分")+"秒",pack.json);notice(
+"已生成 "+clock(pack.time)+" 的接力包 · "+pack.count.toLocaleString("zh-CN")+" 条")}finally{relay.disabled=false}}),"accent");relay.title="把本集已过滤的弹幕、校准和当前进度保存为 JSON，可在另一台设\
+备导入";const recent=button2("刚才 30 秒",()=>{field.value="";recap={};page=0;update2()});recent.title="固定最近 30 秒的弹幕列表，视频继续播放";const follow2=button2(
+"跟随",()=>{recap=null;field.value="";page=0;update2()},"accent");const update2=guard(async()=>{if(!active())return;const token=++serial;recent.setAttribute("aria-pressed",String(
+!!recap));follow2.setAttribute("aria-pressed",String(!recap&&!field.value.trim()));const response=recap?await call("recap",{end:recap.end,page}):await send({action:"near",q:field.value.
+trim(),page});if(!active()||serial!==token)return;if(response?.key!==key)return route(2);const{rows:comments,start,total:total2}=response;pager.replaceChildren();if(recap){recap.end=
+response.end;page=response.current;const prev=button2("更早",()=>{page++;update2()});const next=button2("更晚",()=>{page--;update2()});prev.disabled=page>=response.last;next.disabled=
+!page;pager.append(line2(el("span","",clock(start)+" – "+clock(response.end)+(total2?" · "+total2+" 条":" · 暂无弹幕")),...response.last?[prev,next]:[]))}else if(field.value.
+trim()){const prev=button2("前一组",()=>{page--;update2()}),next=button2("后一组",()=>{page++;update2()});prev.disabled=!start;next.disabled=start+comments.length>=total2;pager.
+append(line2(el("span","",total2?start+1+"–"+(start+comments.length)+" / "+total2:"没有匹配弹幕"),prev,next))}rows.replaceChildren(...comments.map(([t,str,on,actual])=>{const added=info.
+stars.some(x=>x.t===t&&x.text===str);const star=button2(added?"★":"☆",action(added?"unstar":"star",{t,str}),"accent");star.title=added?"移除书签":"收藏到本集书签";const block=button2(
+"屏蔽",guard(async()=>{await call("block",{str,scope});await sync();if(rules.open)await renderRules(ui,rules,info);const undo=button2("撤销",guard(async()=>{await call("undoBlo\
+ck");await sync();if(rules.open)await renderRules(ui,rules,info)}),"accent");pager.prepend(line2(el("span","","已屏蔽该内容"),undo))}),"muted");block.title={global:"全局屏蔽",
+episode:"仅本集屏蔽",season:"本季屏蔽"}[scope];return line2(actual==null?seek(t):button2(clock(actual),action("seekVideo",{at:actual}),"muted"),el("span",on?"activeText":"",
+str),star,button2(!firstPoint?"对齐":firstPoint.at==null?"第一点":"第二点",align(t),"accent"),block)}))});const shift=delta=>button2((delta>0?"+":"")+delta+" 秒",action("s\
+hift",{delta}));const modes=line2(follow2,recent);modes.classList.add("playmodes");const quick=line2(modes,relay);quick.classList.add("playquick");display(line2(title,hide,stop),line2(
+shift(-.5),timing,shift(.5),button2("撤销校准",action("undoTime"))),calibrator,marks,rules,quick,line2(field),pager,rows);redraw();field.oninput=()=>{recap=null;page=0;update2()};
+await update2();const interval=setInterval(()=>{if(!active()||!host.isConnected)return clearInterval(interval);if(!recap&&!field.value&&!rows.matches(":hover")&&!rows.matches(":foc\
+us-within"))update2()},1050)}var followKey=(source,show)=>safeId(source,show.id);var follows=async()=>(await chrome.storage.local.get("follows")).follows||[];async function saveFollow(item,remove=false){const key=followKey(
 item.source,item.show);const all=(await follows()).filter(x=>followKey(x.source,x.show)!==key);if(!remove)all.unshift(item);await chrome.storage.local.set({follows:all})}function matchFollow(items,status){
 if(!status?.video||!status.name)return;const here=items.filter(x=>x.site&&x.site===status.site&&sameShow(x.alias,status.name));const list=here.length?here:items.filter(x=>sameShow(
 x.show.title,status.name));if(list.length===1)return list[0]}function adjustedPage(status,item){if(!item||!status?.video||item.site!==status.site||!item.alias||!sameShow(status.name,
@@ -446,47 +476,47 @@ g/2000/svg">
  <circle cx="97" cy="121" r="6" fill="url(#coral)"/><circle cx="46" cy="109" r="4" fill="#9387fa"/><circle cx="303" cy="88" r="4" fill="#65d7c9"/>
  </svg>`;return node}function compareScore(info,duration){const{quality:q,count:count2}=info;const length=duration&&q.duration?Math.min(duration,q.duration)/Math.max(duration,q.duration):null;const values=[
 [q.coverage,.4],[100-q.repeat,.18],[Math.min(100,Math.log10(1+count2)*22),.17],[length==null?null:length*100,.25]];return values.reduce((s,[n,w])=>s+(n??0)*w,0)/values.reduce((s,[n,
-w])=>s+(n==null?0:w),0)}async function compareSources(ui,base,src,selected){const{line:line2,el,button:button3,guard,display,active,notice,count:count2,use,status}=ui;const ref=selected;
+w])=>s+(n==null?0:w),0)}async function compareSources(ui,base,src,selected){const{line:line2,el,button:button2,guard,display,active,notice,count:count2,use,status}=ui;const ref=selected;
 const target={...status,video:true,name:base.title,episode:ref.title,clues:ref.title,date:ref.date||"",duration:ref.duration||status?.duration};const area=el("div");const list=[];const render=()=>{
 if(!active())return;area.replaceChildren();const sorted=[...list].sort((a,b)=>(b.score??-1)-(a.score??-1));for(const[i,item]of sorted.entries()){const frame=el("div","surface");const header=line2(
 el("h2","",sources[item.source]));if(item.info&&!i&&sorted[1]?.info)header.append(el("small","quality-best","综合推荐"));frame.append(header);if(item.ep){frame.append(el("small",
 "hint",item.ep.title+" · "+(item.ep.duration?clock(item.ep.duration):"时长未知")));if(item.info){const{quality:q}=item.info;frame.append(el("small","",count2(item.info.count)+
-" 条 · 分钟覆盖 "+(q.coverage==null?"未知":q.coverage+"%")+" · 重复 "+q.repeat+"%"));if(status?.video)header.append(button3("加载",()=>use(item.info.key),"accent"))}else{
-header.append(button3(item.busy?"获取中":"缓存并比较",guard(()=>measure(item)),"accent"))}}if(item.note)frame.append(el("small","",item.note));area.append(frame)}};async function measure(item){
+" 条 · 分钟覆盖 "+(q.coverage==null?"未知":q.coverage+"%")+" · 重复 "+q.repeat+"%"));if(status?.video)header.append(button2("加载",()=>use(item.info.key),"accent"))}else{
+header.append(button2(item.busy?"获取中":"缓存并比较",guard(()=>measure(item)),"accent"))}}if(item.note)frame.append(el("small","",item.note));area.append(frame)}};async function measure(item){
 if(item.busy||item.info)return;item.busy=true;item.note="";render();try{const key=await rpc("cache",{source:item.source,show:item.show,ep:item.ep});item.info=await rpc("quality",{key});
-item.score=compareScore(item.info,target.duration)}catch(e){item.note=e.message}finally{item.busy=false;render()}}const all=button3("比较匹配项",guard(async()=>{const targets=list.
+item.score=compareScore(item.info,target.duration)}catch(e){item.note=e.message}finally{item.busy=false;render()}}const all=button2("比较匹配项",guard(async()=>{const targets=list.
 filter(x=>x.ep&&!x.info&&!x.busy);if(!targets.length)return notice("暂时没有待比较的分集");if(!confirm("将下载并缓存 "+targets.length+" 个来源的对应分集，继续吗？"))
-return;for(const item of targets){if(!active())break;await measure(item)}}),"primary");all.disabled=true;display(line2(button3("‹ 返回",ui.back,"accent"),el("h2","ellipsis",base.
+return;for(const item of targets){if(!active())break;await measure(item)}}),"primary");all.disabled=true;display(line2(button2("‹ 返回",ui.back,"accent"),el("h2","ellipsis",base.
 title),all),el("small","hint","按集数或日期查找同集。比较时缓存弹幕，综合有弹幕的分钟占比、10 秒内重复率、条数和时长。请先核对片名。"),
 area);const cached=await rpc("library");await Promise.all([...new Set([src,"tencent","iqiyi","mango","bili","sohu"])].map(async source=>{const item={source,note:"匹配中…"};list.
 push(item);render();try{if(source===src){item.show=base;item.ep=selected}else{const shows=await searchShows(base.title,q=>rpc("search",{source,q}));const exact=shows.filter(x=>sameShow(
 x.title,base.title));if(exact.length!==1){item.note="未唯一匹配节目";return}if(!active())return;item.show=exact[0];const eps=await rpc("list",{source,show:item.show});const top=recommendations(
 target,item.show,eps)[0];if(!top?.selected||category(top.ep.title)!==category(ref.title)||ref.date&&top.ep.date&&ref.date!==top.ep.date||(mark(ref.title)?.part||"")!==(mark(top.ep.
 title)?.part||"")){item.note="分集不确定，未自动选择";return}item.ep=top.ep}item.note="";const key=safeId(source,item.show.id,item.ep.id);if(cached.some(e=>e.key===key))
-await measure(item)}catch(e){item.note=e.message}finally{render()}}));all.disabled=false}async function following(ui,open){const{line:line2,el,display,button:button3,guard,tile:tile2,
-active}=ui;display(line2(button3("‹ 返回",ui.back,"accent"),el("h2","","我的追剧")));const items=await follows();if(!active())return;if(!items.length)ui.body.append(el("sma\
+await measure(item)}catch(e){item.note=e.message}finally{render()}}));all.disabled=false}async function following(ui,open){const{line:line2,el,display,button:button2,guard,tile:tile2,
+active}=ui;display(line2(button2("‹ 返回",ui.back,"accent"),el("h2","","我的追剧")));const items=await follows();if(!active())return;if(!items.length)ui.body.append(el("sma\
 ll","hint","在分集页点「追剧」，下次可直接从这里打开。"));for(const item of items){const label=[sources[item.source],item.auto?"自动加载":"手动加载",item.
-last?.title].filter(Boolean).join(" · ");ui.body.append(line2(tile2(item.show.title,label,()=>open(item.source,item.show)),button3("取消追剧",guard(async()=>{if(confirm("停止追剧并\
+last?.title].filter(Boolean).join(" · ");ui.body.append(line2(tile2(item.show.title,label,()=>open(item.source,item.show)),button2("取消追剧",guard(async()=>{if(confirm("停止追剧并\
 移除该节目匹配记忆？已缓存弹幕仍保留。")){await saveFollow(item,true);following(ui,open)}}),"muted")))}}function dropdown(el,name,items,value){const s=el("select");
 s.setAttribute("aria-label",name);for(const[id,label]of items){const op=el("option","",label);op.value=id;s.append(op)}s.value=String(value);return s}function editFollow(ui,box,source,show,prior,done){
-const{line:line2,el,button:button3,guard,input:input2,status,notice}=ui;const check=(label,on)=>{const text2=el("label","playcheck",label),f=el("input");f.type="checkbox";f.checked=
+const{line:line2,el,button:button2,guard,input:input2,status,notice}=ui;const check=(label,on)=>{const text2=el("label","playcheck",label),f=el("input");f.type="checkbox";f.checked=
 on;text2.prepend(f);box.append(text2);return f};box.replaceChildren();box.append(el("h2","","追剧设置 · "+sources[source]));const auto=check("播放时自动加载明确匹配的分集",
 !!prior?.auto);const extras=check("预缓存时包含花絮和加更",!!prior?.extras);const ahead=dropdown(el,"提前缓存",[[0,"关闭"],[1,"后续 1 集"],[2,"后续 2 集"],[3,
 "后续 3 集"]],prior?.ahead||0);box.append(line2(el("span","","提前缓存"),ahead));let remember,alias,delta;if(status?.video&&status.site){remember=check("记住此网站的节目别名和集数差",
 !!prior?.alias&&prior.site===status.site);alias=input2("本页的节目名称");alias.value=(prior?.site===status.site?prior.alias:"")||status?.name||show.title;delta=input2("集数差");
 delta.type="number";delta.min=-500;delta.max=500;delta.value=prior?.site===status.site?prior.delta||0:0;delta.style.maxWidth="74px";const group=line2(alias,delta);const sync=()=>group.
 hidden=!remember.checked;remember.onchange=sync;sync();box.append(group,el("small","hint","本页第 1 集对应源站第 2 集时填 1。每条追剧记录可保存一个站点别名。"))}
-box.append(el("small","hint","自动加载只为已追节目查询分集。建议先确认同集的片长和编号一致。"));box.append(line2(button3("保存追剧",guard(async()=>{
+box.append(el("small","hint","自动加载只为已追节目查询分集。建议先确认同集的片长和编号一致。"));box.append(line2(button2("保存追剧",guard(async()=>{
 const data={...prior,source,show,auto:auto.checked,ahead:Number(ahead.value),extras:extras.checked};if(remember?.checked){if(!alias.value.trim()||!delta.validity.valid)throw Error(
 "请检查节目名和集数差");Object.assign(data,{site:status.site,alias:alias.value.trim(),delta:Number(delta.value)})}else if(remember&&prior?.site===status.site){delete data.
-alias;delete data.site;delete data.delta}await saveFollow(data);notice("已保存追剧设置");done(data)}),"primary"),...prior?[button3("取消追剧",guard(async()=>{await saveFollow(
-prior,true);done(null)}),"muted")]:[]))}async function downloads(ui){const{line:line2,el,display,button:button3,guard,host,active,notice,count:count2}=ui;const list=el("div");const labels={
-waiting:"排队",loading:"下载中",saving:"写入中",done:"已保存",failed:"未完成",cancelled:"已取消"};display(line2(button3("‹ 返回",ui.back,"accent"),el("h2","","\
-下载任务"),button3("取消全部",guard(async()=>{for(const job of await rpc("progress"))await rpc("cancel",{key:job.key});notice("已停止等待和下载中的任务")}),"mut\
+alias;delete data.site;delete data.delta}await saveFollow(data);notice("已保存追剧设置");done(data)}),"primary"),...prior?[button2("取消追剧",guard(async()=>{await saveFollow(
+prior,true);done(null)}),"muted")]:[]))}async function downloads(ui){const{line:line2,el,display,button:button2,guard,host,active,notice,count:count2}=ui;const list=el("div");const labels={
+waiting:"排队",loading:"下载中",saving:"写入中",done:"已保存",failed:"未完成",cancelled:"已取消"};display(line2(button2("‹ 返回",ui.back,"accent"),el("h2","","\
+下载任务"),button2("取消全部",guard(async()=>{for(const job of await rpc("progress"))await rpc("cancel",{key:job.key});notice("已停止等待和下载中的任务")}),"mut\
 ed")),list);let stamp="";async function poll(){if(!active()||!host.isConnected)return;const jobs=await rpc("progress");const id=JSON.stringify(jobs);if(!active())return;if(stamp!==
 id){stamp=id;list.replaceChildren();if(!jobs.length)list.append(el("small","hint","暂无任务。最近完成的下载可以在弹幕库找到。"));for(const job of jobs.sort((a,b)=>Number(
 b.state==="loading")-Number(a.state==="loading"))){const{source,show,ep,state,done,total:total2,key}=job;const block=el("div","surface"),header=line2(el("h2","ellipsis",ep.title));
-if(["loading","waiting"].includes(state))header.append(button3("取消",guard(()=>rpc("cancel",{key})),"muted"));if(["failed","cancelled"].includes(state))header.append(button3("重试",
+if(["loading","waiting"].includes(state))header.append(button2("取消",guard(()=>rpc("cancel",{key})),"muted"));if(["failed","cancelled"].includes(state))header.append(button2("重试",
 guard(()=>rpc("cache",{source,show,ep,refresh:true})),"accent"));const bar=el("progress");if(total2){bar.max=total2;bar.value=done}block.append(header,el("small","",sources[source]+
 " · "+labels[state]+(total2?" · "+done+"/"+total2+" 段":"")+" · "+count2(job.count)+" 条"));if(state==="loading")block.append(bar);if(job.error)block.append(el("small","hint",
 job.error));list.append(block)}}setTimeout(guard(poll),550)}await poll()}var count=n=>n.toLocaleString("zh-CN");function button(label,handler2,style=""){const e=element("button",style,label);e.type="button";e.onclick=handler2;return e}function input(placeholder){
@@ -507,169 +537,180 @@ rk(#e5e6f2, #36374c);\n    --accent: light-dark(#5744d5, #b6aeff);\n    --soft: 
 {\n  font-size: 14px;\n  flex: 1;\n  min-width: 0;\n}\nsmall {\n  font-size: 12px;\n  line-height: 1.55;\n  color: var(--sub);\n  overflow-wrap: anywhere;\n}\n.brand {\n  margin-right: auto;\n \
  font-size: 11px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n}\nbutton,\ninput,\nselect {\n  font: inherit;\n  color: inherit;\n  outline-offset: 2px;\n}\nbutton {\n  backgro\
 und: var(--paper);\n  border: 1px solid transparent;\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 1.4;\n  min-height: 32px;\n  border-radius: 13px;\n  padding: 6px 10px;\n  cur\
-sor: pointer;\n  white-space: nowrap;\n  transition:\n    background 0.16s,\n    color 0.16s,\n    box-shadow 0.16s,\n    transform 0.16s;\n}\nbutton:hover {\n  background: var(--soft);\n  c\
-olor: var(--accent);\n}\nbutton:active {\n  transform: scale(0.97);\n}\nbutton:disabled {\n  opacity: 0.52;\n  cursor: default;\n}\nbutton:focus-visible,\nsummary:focus-visible {\n  outline: \
-2px solid var(--accent);\n}\n.round {\n  border-radius: 50%;\n  width: 32px;\n  height: 32px;\n  padding: 0;\n  display: grid;\n  place-items: center;\n  color: var(--sub);\n  background: co\
-lor-mix(in srgb, var(--paper) 62%, transparent);\n  position: relative;\n}\n.round:hover {\n  box-shadow: 0 4px 10px #51419618;\n  background: var(--paper);\n}\n.working::after {\n  conten\
-t: "";\n  width: 9px;\n  height: 9px;\n  position: absolute;\n  top: 0;\n  right: 0;\n  border-radius: 50%;\n  border: 1px solid var(--paper);\n  background: #ff865e;\n}\n.glyph {\n  width: 1\
-7px;\n  height: 17px;\n  fill: none;\n  stroke: currentColor;\n  stroke-linecap: round;\n  stroke-linejoin: round;\n  stroke-width: 1.9;\n  flex: none;\n}\ninput:not([type="checkbox"]),\nsel\
-ect {\n  min-width: 0;\n  flex: 1;\n  height: 38px;\n  border: 1px solid var(--edge);\n  border-radius: 14px;\n  padding: 0 12px;\n  background: var(--paper);\n  font-size: 13px;\n}\ninput:f\
-ocus,\nselect:focus {\n  outline: 2px solid var(--accent);\n  outline-offset: -1px;\n}\ninput::placeholder {\n  color: var(--sub);\n}\ninput[type="checkbox"],\nprogress {\n  accent-color: va\
-r(--accent);\n}\nprogress {\n  width: 100%;\n  height: 8px;\n}\nnav {\n  display: flex;\n  padding: 4px;\n  margin: 0 18px 4px;\n  border: 1px solid color-mix(in srgb, var(--paper) 76%, tran\
-sparent);\n  border-radius: 21px;\n  background: color-mix(in srgb, var(--paper) 66%, transparent);\n  box-shadow: 0 6px 18px #22205c06;\n}\nnav button {\n  font-size: 13px;\n  color: var\
-(--sub);\n  flex: 1;\n  padding: 0;\n  min-width: 0;\n  min-height: 34px;\n  border-radius: 17px;\n  background: none;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n\
-  gap: 5px;\n}\nnav .on,\nnav .on:hover,\n.primary,\n.primary:hover {\n  background: linear-gradient(120deg, #7664f8, #5c4ad8);\n  color: white;\n  box-shadow: 0 4px 11px #4a36d02b;\n}\n.pri\
-mary {\n  padding: 8px 17px;\n  min-height: 37px;\n}\n.primary:hover {\n  filter: brightness(1.07);\n}\nsection {\n  padding: 14px 18px 24px;\n  flex: 1;\n  min-height: 0;\n  overflow: auto;\n\
-  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  scrollbar-color: var(--edge) transparent;\n}\nsection > .line {\n  margin-bottom: 10px;\n}\n.searchbar {\n  background: var(--p\
-aper);\n  color: var(--sub);\n  border-radius: 24px;\n  padding: 4px 5px 4px 15px;\n  border: 1px solid var(--edge);\n  box-shadow: 0 5px 17px #22205708;\n  gap: 0;\n}\n.searchbar:focus-wi\
-thin {\n  border-color: var(--accent);\n  box-shadow: 0 0 0 3px var(--soft);\n}\n.searchbar input[type="search"] {\n  outline: none;\n  border: none;\n  background: none;\n  color: var(--i\
-nk);\n  padding: 0 9px;\n}\n.searchbar .primary {\n  border-radius: 19px;\n  min-height: 36px;\n  font-size: 13px;\n  padding: 6px 21px;\n}\n.searchbar + .line {\n  margin: 13px 2px 7px;\n}\n.\
-searchbar + .line button {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n}\n.sources {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 7px;\n}\n.sour\
-ces button {\n  border-color: var(--edge);\n  padding: 8px 0;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  min-height: 37px;\n}\n.sources button::before {\n  content\
-: "";\n  background: var(--dot, #8173f6);\n  border-radius: 50%;\n  display: inline-block;\n  width: 6px;\n  height: 6px;\n  vertical-align: 2px;\n  margin-right: 6px;\n}\n[data-source="iqi\
-yi"] {\n  --dot: #52bf60;\n}\n[data-source="mango"] {\n  --dot: #ff8f3f;\n}\n[data-source="tencent"] {\n  --dot: #3c9ff5;\n}\n[data-source="bili"] {\n  --dot: #ef89ae;\n}\n[data-source="youku"\
-] {\n  --dot: #47c9df;\n}\n[data-source="sohu"] {\n  --dot: #ef6557;\n}\n[data-source="migu"] {\n  --dot: #e370d8;\n}\n.sources button:has(b)::before {\n  display: none;\n}\nbutton b {\n  margi\
-n-left: 3px;\n  font-size: 10px;\n  font-variant-numeric: tabular-nums;\n}\n.accent,\n.muted {\n  background: transparent;\n  color: var(--accent);\n  padding: 5px 7px;\n}\n.muted {\n  color:\
- var(--sub);\n}\n.chosen,\n.sources .chosen {\n  background: var(--soft);\n  color: var(--accent);\n  border-color: color-mix(in srgb, var(--accent) 48%, transparent);\n}\n.tile {\n  displa\
-y: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  text-align: left;\n  gap: 5px;\n  width: 100%;\n  min-width: 0;\n  flex: 1;\n  white-space: normal;\n  border: 1px solid v\
-ar(--edge);\n  margin: 4px 0;\n  padding: 12px 14px;\n  border-radius: 18px;\n  box-shadow: 0 2px 4px #2e245303;\n}\n.tile:hover {\n  box-shadow: 0 6px 15px #4e39ae0d;\n  border-color: col\
-or-mix(in srgb, var(--accent) 42%, transparent);\n}\n.tile strong {\n  font-size: 13px;\n  line-height: 1.55;\n  display: -webkit-box;\n  -webkit-box-orient: vertical;\n  -webkit-line-cla\
-mp: 2;\n  overflow: hidden;\n  overflow-wrap: anywhere;\n}\n.tile small {\n  font-weight: 400;\n}\n.tile.match {\n  border-color: color-mix(in srgb, var(--accent) 58%, transparent);\n  back\
-ground: linear-gradient(125deg, var(--soft), var(--paper));\n  color: var(--accent);\n}\n.match small {\n  color: var(--accent);\n}\n.hint {\n  display: block;\n  margin: 11px 1px;\n  overf\
-low-wrap: anywhere;\n}\n.center {\n  text-align: center;\n  display: block;\n  margin: 5px 0;\n}\nh2.center {\n  font-size: 16px;\n  letter-spacing: 0.6px;\n}\n.art {\n  text-align: center;\n  \
-margin: 16px auto 4px;\n  color: var(--accent);\n  width: 86%;\n}\n.art svg {\n  display: block;\n  width: 100%;\n  height: auto;\n}\n.results > .line:first-child {\n  margin-top: 18px;\n}\n.s\
-uggest {\n  display: block;\n  margin: 12px auto;\n  color: var(--accent);\n  background: var(--soft);\n  max-width: 96%;\n  white-space: normal;\n}\n.ellipsis {\n  overflow: hidden;\n  text\
--overflow: ellipsis;\n  white-space: nowrap;\n}\n.line span {\n  flex: 1;\n  font-size: 12px;\n  overflow-wrap: anywhere;\n}\n.activeText,\n.quality-best {\n  color: var(--accent);\n  font-we\
-ight: bold;\n}\noutput:not(:empty) {\n  position: absolute;\n  bottom: 14px;\n  left: 16px;\n  right: 16px;\n  color: white;\n  background: var(--raised);\n  box-shadow: 0 5px 16px #0002;\n \
- border-radius: 17px;\n  padding: 12px 16px;\n  overflow-wrap: anywhere;\n  font-size: 13px;\n  pointer-events: none;\n}\n.categories {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 5px;\n  \
-margin: 4px 0 10px;\n}\n.categories button {\n  min-height: 28px;\n  padding: 4px 8px;\n  font-variant-numeric: tabular-nums;\n}\n.context:empty {\n  display: none;\n}\n.context .hint {\n  ma\
-rgin: 8px 0 0;\n  display: block;\n}\n.surface {\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  padding: 13px;\n  border-radius: 18px;\n  margin: 9px 0;\n}\n.surface .line\
- {\n  margin: 6px 0;\n}\n.surface .hint {\n  margin: 6px 0;\n}\n.toolsbox button:not(.chosen, .primary, .accent, .muted) {\n  background: var(--bg);\n}\nsection[data-page="3"] > .line {\n  f\
-lex-wrap: wrap;\n}\nsection[data-page="3"] h2 {\n  font-size: 13px;\n}\nsection[data-page="3"] > .line button {\n  padding-inline: 8px;\n}\n@media (max-width: 380px) {\n  nav .glyph,\n  .sou\
-rces button::before,\n  .brand {\n    display: none;\n  }\n  .topbar {\n    padding-inline: 12px;\n  }\n  section {\n    padding-inline: 10px;\n  }\n  .topbar .round:first-of-type {\n    marg\
-in-left: auto;\n  }\n  .line {\n    flex-wrap: wrap;\n  }\n  .line .tile {\n    min-width: 45%;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  * {\n    transition: none !important;\n  }\
-\n}\n\n.setting-group {\n  padding: 13px 14px;\n  margin: 0 0 12px;\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  border-radius: 21px;\n}\n.setting-group .setting-title {\
-\n  color: var(--accent);\n  font-size: 13px;\n  letter-spacing: 0.8px;\n  margin: 1px 0 9px;\n}\n.setting-group > .line {\n  min-height: 37px;\n  gap: 4px;\n  flex-wrap: wrap;\n}\n.setting-g\
-roup > .line h2 {\n  font-weight: 500;\n}\n.setting-group > .line button:not(.switch) {\n  background: var(--bg);\n  border-radius: 12px;\n  font-size: 12px;\n  padding: 4px 8px;\n  min-he\
-ight: 29px;\n}\n.setting-group > .line button.chosen {\n  background: var(--soft);\n  border-color: transparent;\n}\n.setting-group > .hint {\n  margin: 6px 0 0;\n}\n.switch {\n  width: 39px\
-;\n  min-height: 23px;\n  height: 23px;\n  padding: 2px;\n  background: color-mix(in srgb, var(--sub) 38%, var(--paper));\n  position: relative;\n}\n.switch::after {\n  content: "";\n  disp\
-lay: block;\n  width: 17px;\n  height: 17px;\n  background: white;\n  border-radius: 50%;\n  box-shadow: 0 1px 5px #1b16343d;\n  transition: transform 0.16s;\n}\n.switch[aria-checked="true\
-"] {\n  background: #705cee;\n}\n.switch[aria-checked="true"]::after {\n  transform: translateX(16px);\n}\n.activity {\n  font-size: 12px;\n  background: var(--soft);\n  color: var(--accent\
-);\n  min-height: 25px;\n  padding: 3px 10px;\n  margin: 4px 18px 0;\n}\n\n.archive > .archive-message:empty,\n.archive-undo:empty {\n  display: none;\n}\n.archive .line {\n  margin: 6px 0;\n \
- flex-wrap: wrap;\n  gap: 5px;\n}\n.archive .line:first-child {\n  margin-top: 0;\n}\n.archive input[type="search"] {\n  width: 100%;\n  margin: 7px 0;\n}\n.archive-group,\n.archive-settings,\
-\n.archive-empty {\n  margin: 12px 0;\n  padding: 12px 13px;\n  border-radius: 20px;\n  background: var(--paper);\n  border: 1px solid var(--edge);\n}\n.archive-group .line:first-child {\n \
- margin-bottom: 0;\n}\n.archive-fold {\n  font-size: 14px;\n  flex: 1;\n  text-align: left;\n  padding: 0;\n  min-width: 75px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.archive-so\
-urce {\n  display: block;\n  margin-bottom: 6px;\n}\n.archive .archive-entry {\n  flex-wrap: nowrap;\n  border-top: 1px solid var(--edge);\n  padding-top: 6px;\n  margin: 3px 0;\n}\n.archive\
- button {\n  padding-inline: 8px;\n}\n.archive .tile {\n  border: none;\n  box-shadow: none;\n  padding: 8px;\n  gap: 4px;\n  min-width: 0;\n}\n.archive .archive-star {\n  font-size: 20px;\n  \
-padding: 3px;\n}\n.archive-undo {\n  background: var(--soft);\n  padding: 5px 10px;\n  border-radius: 14px;\n}\n.archive-danger {\n  color: light-dark(#b22d46, #ff9aaf);\n  background: ligh\
-t-dark(#ffedf1, #3e232e);\n}\n.archive-message,\n.archive-empty {\n  display: block;\n  margin-top: 12px;\n}\n.archive-empty {\n  text-align: center;\n  padding: 30px;\n}\n.archive-settings s\
-elect {\n  flex: none;\n  max-width: 58%;\n}\n.archive-settings small {\n  display: block;\n  margin: 10px 0;\n}\n\n.playfold {\n  margin: 7px 0;\n  border: 1px solid var(--edge);\n  backgroun\
-d: var(--paper);\n  padding: 0 11px;\n  border-radius: 13px;\n}\n.playfold summary {\n  cursor: pointer;\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--accent);\n  padding: 8px 0;\
-\n}\n.playfold[open] {\n  padding-bottom: 10px;\n}\n.playfold[open] > summary {\n  margin-bottom: 9px;\n  border-bottom: 1px solid var(--edge);\n}\n.playfold .line {\n  margin: 5px 0;\n  flex\
--wrap: wrap;\n}\n.playfold .hint {\n  margin: 7px 0;\n  line-height: 1.7;\n}\n.playfold button,\n.playrows button {\n  font-size: 12px;\n  min-height: 28px;\n  padding: 4px 6px;\n}\n.playfold \
-button:not(.muted, .accent, .chosen) {\n  background: var(--bg);\n}\n.playkeys {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: 6px 10px;\n  margin-bottom: 10px;\n}\n.playkeys\
- label,\n.playcheck {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  font-size: 12px;\n}\n.playkeys label {\n  justify-content: space-between;\n}\n.playkeys input:not([type="check\
-box"]) {\n  width: 45px;\n  flex: none;\n  height: 30px;\n  text-align: center;\n}\n.playcheck {\n  padding: 5px 0;\n  word-break: break-word;\n  cursor: pointer;\n}\n.playcheck input {\n  fle\
-x: none;\n  width: 15px;\n  height: 15px;\n  accent-color: var(--accent);\n}\n.playvalue {\n  flex: 1;\n  min-width: 55px;\n  text-align: center;\n  color: var(--accent);\n  font-size: 13px;\
-\n}\n.playrows .line {\n  gap: 3px;\n  padding: 6px 0;\n  border-bottom: 1px solid var(--edge);\n}\n.playrows .line:hover {\n  background: var(--paper);\n}\n.playrows .line span {\n  overflow\
--wrap: anywhere;\n}\n.playrows .line .muted:first-child {\n  font-variant-numeric: tabular-nums;\n  padding-left: 0;\n}\n.playfold + .line {\n  margin: 10px 0;\n}\ninput[type="range"]:not([\
-type="checkbox"]) {\n  accent-color: var(--accent);\n  height: 30px;\n}\n\n.floating {\n  width: min(100vw, 460px);\n  max-width: 100vw;\n  height: min(76dvh, 680px, var(--available));\n  m\
-ax-height: 100dvh;\n  border-radius: 26px 26px 0 0;\n  padding-bottom: env(safe-area-inset-bottom);\n}\nsection { overscroll-behavior: contain; padding-inline: 14px; }\nnav { margin-inl\
-ine: 12px; }\nnav button, .sources button, .primary, .topbar .round { min-height: 40px; }\n.topbar .round { width: 40px; }\ninput[type=search] { font-size: 16px; }\nbutton { touch-acti\
-on: manipulation; -webkit-tap-highlight-color: transparent; }\nbutton:active:not(:disabled) { filter: brightness(.92); }\n@media (orientation: portrait) {\n  nav button, .sources butt\
-on, .topbar .round { min-height: 44px; }\n  .topbar .round { width: 44px; }\n}\n.sources { grid-template-columns: repeat(6,minmax(0,1fr)); }\n.sources button { grid-column: span 2; }\n.\
-sources button:nth-child(n+4) { grid-column: span 3; }\n@media (orientation: landscape), (max-height: 490px) {\n  .floating { height: var(--available); border-radius: 0; }\n  .topbar \
-{ padding-block: 4px; }\n  section { padding-block: 8px 20px; }\n}\n@media (max-width: 380px) {\n  .searchbar { flex-wrap: nowrap; }\n  .topbar { flex-wrap: nowrap; gap: 4px; }\n  .resul\
-ts > .art { max-width: 178px; margin-top: 9px; }\n}\n';const panel=element("main",popup?"popup":"floating");const logo=element("img");logo.src=chrome.runtime.getURL("icons/48.png");
-logo.alt="";const tool=(label,name,fn)=>{const b=button("",fn,"round");b.append(icon(name));b.title=label;b.setAttribute("aria-label",label);return b};const queue=tool("下载任务",
-"downloads",()=>openPage(downloads));const savedShows=tool("我的追剧","follow",()=>openPage(ui=>following(ui,episodes)));const header=line(logo,element("h1","","弹幕嫁接"),
-element("small","brand","v"+chrome.runtime.getManifest().version),savedShows,queue,tool("关闭","close",close));const nav=element("nav"),body=element("section"),toast=element("out\
-put");header.classList.add("topbar");toast.setAttribute("role","status");const activity=button("",()=>queue.click(),"activity");activity.hidden=true;panel.append(header,nav,activity,
-body,toast);const check=async()=>{if(!host.isConnected||!chrome.runtime?.id)return;try{const jobs=await rpc("progress");const job=jobs.find(j=>j.state==="loading");queue.classList.
-toggle("working",!!job);queue.title=job?(job.total?job.done+"/"+job.total+" 段 · ":"")+count(job.count)+" 条 · 查看下载":"下载任务";if(job&&toast.textContent.startsWith(
-"正在获取"))toast.textContent="正在获取 · "+queue.title;const note=job?job.total?"已获取 "+job.done+"/"+job.total+" 段 · "+count(job.count)+" 条":"正在连接 "+sources[job.
-source]:"";activity.hidden=!note;if(note&&activity.textContent!==note)activity.textContent=note;setTimeout(check,job?650:2200)}catch{}};setTimeout(check,400);root.append(style);const styled=Promise.
-resolve();root.append(panel);let discovered=false,view=status?.playing?2:0,epoch=0,source="iqiyi",comparison=false,term="",results=new Map,noticeTimer,prefs;const display=(...nodes)=>body.
-replaceChildren(...nodes);const notice=s=>{toast.textContent=s;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>toast.textContent="",3800)};const guard=fn=>async(...a)=>{try{await fn(
-...a)}catch(e){notice(e.message)}};const use=guard(async(key,mode="replace")=>{notice("正在装填…");const result=await send({action:"load",key,mode});notice("已装填 "+count(
-result.n)+" 条弹幕");if(!popup)setTimeout(close,600)});function context(ticket){return{ticket,active:()=>ticket===epoch,host,body,display,notice,route,guard,use,send,status,button,
-line,input,tile,count,el:element,prefs,back:()=>route(view)}}function openPage(renderer){body.scrollTop=0;body.dataset.page="sub";guard(renderer)(context(++epoch))}async function route(i){
-view=i;const ticket=++epoch;body.scrollTop=0;body.dataset.page=i;nav.replaceChildren(...tabs.map((t,j)=>{const b=button(t,()=>route(j),j===i?"on":"");b.prepend(icon(["search","arch\
-ive","play","tune"][j]));b.setAttribute("aria-pressed",String(i===j));return b}));prefs=await preferences();if(ticket!==epoch)return;panel.dataset.theme=prefs.theme;display(element(
-"small","hint","读取中…"));await guard([search,library,playing,settings][i])(ticket)}async function search(ticket){const subs=await follows();if(ticket!==epoch)return;const q=input(
-"输入节目名、BV 号或 ss 号");q.value=term;const submit=button("搜索",()=>run2(q.value),"primary");q.type="search";q.oninput=()=>{if(!q.value)run2("")};const form=line(q,
-submit),chips=element("div","sources"),rows=element("div","results");form.classList.add("searchbar");form.prepend(icon("search"));const compare=button("全网比源",()=>{comparison=
-!comparison;if(q.value.trim())run2(q.value);else draw()});compare.prepend(icon("compare"));const caption=line(element("h2","","选择来源"),compare);const hint=status?.video?status?.
-name||"":"";let autoOpen=false;q.addEventListener("input",()=>autoOpen=false);const context2=element("div","context");display(form,caption,chips,context2,rows);q.onkeydown=e=>{if(e.
-key==="Enter"&&!e.isComposing)run2(q.value)};function draw(){if(epoch!==ticket)return;q.placeholder="输入剧名或综艺名";q.setAttribute("aria-label","节目名称");context2.
-replaceChildren();if(source==="sohu")context2.append(element("small","hint","搜狐搜名不稳定，也可输入专辑 ID"));if(source==="youku"||source==="migu")context2.append(element(
-"small","hint","可搜索和选集，获取弹幕需在偏好中连接兼容服务"));if(source==="ddp")context2.append(element("small","hint","请先在偏好中连接弹弹play 兼容服务"));
-compare.className=comparison?"accent chosen":"accent";compare.setAttribute("aria-pressed",String(comparison));chips.replaceChildren(...Object.entries(sources).map(([k,name])=>{const a=results.
-get(k);const b=button(name,()=>{source=k;chrome.storage.local.set({source});if(q.value.trim()!==term||!results.has(k))run2(q.value);else draw()},k===source?"chosen":"");b.dataset.source=
-k;b.setAttribute("aria-pressed",String(k===source));if(comparison&&a!==void 0)b.append(element("b","",Array.isArray(a)?a.length:a===null?"…":"!"));return b}));const list=results.
-get(source);if(list===void 0){const art=artwork();rows.replaceChildren(...subs.length?[line(element("h2","","继续追剧"),button("全部",()=>savedShows.click(),"accent")),...subs.
-slice(0,2).map(item=>tile(item.show.title,sources[item.source]+" · "+(item.last?.title||"查看分集"),()=>episodes(item.source,item.show)))]:[art,element("h2","center","让弹幕跟着你走"),
-element("small","center",status?.video?"搜到节目后，点选分集即可加载到当前视频":"先缓存，再到视频页点「弹」加载")]);if(hint&&!term)rows.append(button(
-"识别到「"+hint+"」 · 点击搜索",()=>run2(hint),"suggest"));return}if(list===null){rows.replaceChildren(element("small","hint","正在查询 "+sources[source]+"…"));return}
-if(!Array.isArray(list)||!list.length){rows.replaceChildren(element("small","hint",Array.isArray(list)?"没有匹配节目，可切换来源或试试不带季数的剧名":list),button(
-"重试",()=>run2(term),"accent"));return}rows.replaceChildren(element("small","hint",sources[source]+"  ·  "+list.length+" 个结果"));const sorted=[...list].sort((a,b)=>Number(
-sameShow(b.title,suggest(term)||term))-Number(sameShow(a.title,suggest(term)||term)));if(autoOpen&&!comparison&&q.value===hint&&term===hint){const exact=sorted.filter(s=>sameShow(s.
-title,hint));autoOpen=false;if(exact.length===1){episodes(source,exact[0]);return}}for(const s of sorted)rows.append(tile(s.title,sources[source]+(s.video?"  ·  单集":"  ·  查看分集"),
-()=>episodes(source,s)))}function run2(value){const keyword=value.trim();if(comparison&&/^https?:/i.test(keyword))comparison=false;q.value=keyword;if(keyword!==term)results=new Map;
-term=keyword;if(keyword){if(/^https?:/i.test(keyword)){if(!["tencent","bili","migu","sohu"].includes(source)){notice("请先切到链接对应的来源");return}comparison=false}const map=results;
-for(const key of comparison&&!/^https?:/i.test(keyword)?Object.keys(sources):[source]){if(map.get(key)===null||Array.isArray(map.get(key))&&map.get(key).length)continue;map.set(key,
-null);searchShows(keyword,query2=>rpc("search",{source:key,q:query2})).then(a=>map.set(key,a),e=>map.set(key,e.message)).finally(()=>{if(map===results)draw()})}}draw()}if(!discovered&&
-prefs.discover&&status?.confident&&!term){discovered=true;const known=matchFollow(subs,status);if(known){source=known.source;term=known.show.title;results.set(source,[known.show]);
-return episodes(source,known.show)}if(source==="ddp"){draw();return}autoOpen=true;run2(hint)}else draw()}async function episodes(src,show){const token=++epoch;source=src;const back=button(
-"‹ 返回",()=>route(0),"accent");display(back,element("small","hint","获取分集…"));await guard(async()=>{let eps,cache;try{[eps,cache]=await Promise.all([rpc("list",{source:src,
-show}),rpc("library")]);if(!eps.length)throw Error("没有找到可用分集")}catch(e){if(epoch===token)display(back,element("small","hint",e.message),button("重新获取",()=>episodes(
-src,show),"accent"));return}if(epoch!==token)return;const playingNow=status?.video?await send({action:"now"}).catch(()=>null):null;let sub=(await follows()).find(x=>x.source===src&&
-x.show.id===show.id);if(token!==epoch)return;const page=adjustedPage(status,sub);const ranked=recommendations(page,show,eps);const certain=strongMatch(page,show,ranked);const pair=joinSuggestion(
-eps,page,show);const original=[...eps];const saved=new Set(cache.map(c=>c.key));const rows=element("div"),filter=input("筛选期数、日期或标题");let active="全部";const categories=element(
-"div","categories");const kinds=classifyEpisodes(eps);eps.sort((a,b)=>Number(kinds.get(a)!=="正片")-Number(kinds.get(b)!=="正片"));const counts=new Map([["全部",eps.length]]);
-for(const ep of eps){const kind=kinds.get(ep);counts.set(kind,(counts.get(kind)||0)+1)}for(const kind of["全部","正片","加更","花絮","纯享","预告","其他"]){if(!counts.
-has(kind))continue;const tab=button(kind+" "+counts.get(kind),()=>{active=kind;draw()});tab.dataset.kind=kind;categories.append(tab)}const box=element("div","surface toolsbox");box.
-hidden=true;let mode="";const toggle2=(key2,fn)=>{box.replaceChildren();mode=mode===key2?"":key2;box.hidden=!mode;if(mode)fn()};const follow2=button(sub?"已追剧":"＋ 追剧",()=>toggle2(
-"follow",()=>{editFollow(context(token),box,src,show,sub,item=>{mode="";box.hidden=true;sub=item;follow2.textContent=sub?"已追剧":"＋ 追剧";follow2.classList.toggle("chosen",
-!!sub)})}),sub?"chosen":"accent");const schedule2=guard(async targets=>{const n=await rpc("queue",{source:src,show,episodes:targets});notice(n?"已加入 "+n+" 集 · 右上角查看下载":
-"已缓存或没有更多待下载分集");mode="";box.hidden=true});const batch=button("批量缓存",()=>toggle2("batch",()=>{const list=visible(),anchor=ranked.find(x=>x.selected)?.
-ep||original.find(x=>x.id===sub?.last?.id)||original.find(x=>x.id===playingNow?.ep?.id&&playingNow.source===src&&playingNow.show.id===show.id);const targets=anchor?upcoming(original,
-anchor,3,sub?.extras):list.filter(e=>!saved.has(key(e))).slice(0,3);const start=input("起始"),end=input("结束");for(const field of[start,end]){field.type="number";field.min=1;field.
-max=9999}box.append(element("small","hint",anchor?"从「"+anchor.title+"」之后开始":"将按筛选结果的顺序缓存"),button((anchor?"缓存后续 ":"缓存前 ")+targets.
-length+" 集",()=>schedule2(targets),"chosen"),element("small","hint","按期数或集数指定范围，沿用当前分类。无编号时按列表序号。"),line(start,end,button(
-"加入下载",()=>{if(!start.value||!end.value||!start.validity.valid||!end.validity.valid||+start.value>+end.value)return notice("请填写正确的集数范围");const targets2=list.
-filter((x,i)=>{const n=mark(x.title)?.n??i+1;return n>=+start.value&&n<=+end.value});if(targets2.length>10&&!confirm("下载 "+targets2.length+" 条分集弹幕？"))return;schedule2(
-targets2)},"primary")))}));const compare=button("比同集",()=>toggle2("compare",()=>{const sel=element("select");sel.setAttribute("aria-label","选择比较分集");for(const[i,x]of eps.
-entries()){const opt=element("option","",x.title);opt.value=i;opt.selected=x.id===ranked[0]?.ep.id;sel.append(opt)}box.append(element("small","hint","选择基准分集，按节目名检索其他来源。"),
-line(sel,button("查找同集",()=>openPage(ui=>compareSources({...ui,back:()=>episodes(src,show)},show,src,eps[+sel.value])),"primary")))}));const join=button("发现上下集 · 拼接",
-()=>toggle2("join",()=>{const field=input("下集起点（秒）");field.type="number";field.step="0.1";field.value=pair.at;box.append(element("small","hint",pair.first.title+" ＋ "+
-pair.second.title),element("small","hint","下集起点（秒） · 预计 "+clock(pair.at)),line(field,button("拼接加载",guard(async()=>{const joinAt=Number(field.value);if(!(joinAt>
-0&&joinAt<page.duration))throw Error("起点应在当前视频时长内");notice("正在获取上下集…");for(const ep of[pair.first,pair.second])await cacheEp(ep);if(token!==epoch)
-return;await send({action:"select",source:src,show,ep:pair.first,mode:"replace"});const result=await send({action:"select",source:src,show,ep:pair.second,mode:"join",joinAt});notice(
-"已拼接 "+count(result.n)+" 条弹幕")}),"primary")))}),"chosen");const key=ep=>safeId(src,show.id,ep.id);const visible=()=>eps.filter(e=>{if(active!=="全部"&&kinds.get(e)!==
-active)return false;const f=filter.value.trim();return/^\d{1,3}$/.test(f)&&mark(e.title)?+f===mark(e.title).n:e.title.includes(f)||!!e.date?.includes(f)});const cacheEp=async ep=>{
-const id=await rpc("cache",{source:src,show,ep});saved.add(id);draw();return id};let choice=0;const select=(ep,mode2)=>guard(async()=>{const turn=++choice;notice("正在获取 "+ep.
-title);if(status?.video){const r=await send({action:"select",source:src,show,ep,mode:mode2});if(turn!==choice||epoch!==token)return;if(mode2==="replace")afterPlay({source:src,show,
-ep},original).catch(()=>{});saved.add(key(ep));draw();notice("已装填 "+count(r.n)+" 条弹幕");if(!popup)setTimeout(close,650)}else{await cacheEp(ep);notice("已存入弹幕库")}});
-function draw(){for(const item of categories.children){item.classList.toggle("chosen",item.dataset.kind===active);item.setAttribute("aria-pressed",String(item.dataset.kind===active))}
-const a=visible();rows.replaceChildren(element("small","hint",a.length+" 集 · "+(status?.video?"点击装填，＋叠加，接 按当前时间拼接":"点击选集存入弹幕库")));
-const highlights=new Map(ranked.map(x=>[x.ep,x]));const ordered2=[...ranked.map(x=>x.ep).filter(ep=>a.includes(ep)),...a.filter(ep=>!highlights.has(ep))];for(const ep of ordered2){
-const match=highlights.get(ep);const hit=match?.selected;const b=tile(ep.title,(match?(hit?certain?"当前页推荐":"建议核对":"可能匹配")+" · "+match.reasons.join(" · ")+
-" · ":ep.date?ep.date+" · ":"")+(saved.has(key(ep))?"已缓存":ep.duration?clock(ep.duration):sources[src]),select(ep,"replace"));if(hit)b.classList.add("match");const group=line(
-b);if(status?.video){const plus=button("＋",select(ep,"overlay")),append=button("接",select(ep,"join"));plus.title="与当前弹幕叠加";append.title="接在当前播放位置之后";
-group.append(plus,append)}rows.append(group)}}body.scrollTop=0;filter.oninput=draw;display(line(back,element("h2","ellipsis",show.title),follow2),line(filter,batch,compare),...pair?
-[join]:[],box,categories,rows);draw()})()}function library(ticket){return renderLibrary(context(ticket))}function playing(ticket){return renderPlaying(context(ticket))}async function settings(ticket){
-if(ticket!==epoch)return;const save2=guard(async change=>{const scroll=body.scrollTop;await chrome.storage.local.set({prefs:{...await preferences(),...change}});if(ticket===epoch){
-await route(3);body.scrollTop=scroll}});const section=(label,...nodes)=>{const box=element("div","setting-group");box.append(element("h2","setting-title",label),...nodes);return box};
-const options=(name,key,choices)=>line(element("h2","",name),...choices.map(([v,t])=>button(t,()=>save2({[key]:v}),prefs[key]===v?"chosen":"")));display(section("外观与排版",options(
-"主题","theme",[["auto","系统"],["light","浅色"],["dark","深色"]]),options("密度","density",[[0,"清爽"],[1,"标准"],[2,"满屏"],[3,"自适应"]]),options("折叠","fo\
-ld",[[0,"关"],[8,"8 秒"],[30,"30 秒"],[120,"2 分"],[300,"5 分"]]),options("字号","font",[[17,"小"],[22,"中"],[28,"大"]])));const behavior=section("观看习惯");body.append(
-behavior);for(const[key,label]of[["fuzzy","相似弹幕合并"],["safe","避开底部字幕"],["auto","同页自动续集"],["discover","打开面板自动搜剧名"]]){const sw=button(
-"",()=>save2({[key]:!prefs[key]}),"switch");sw.setAttribute("role","switch");sw.setAttribute("aria-label",label);sw.setAttribute("aria-checked",String(!!prefs[key]));behavior.append(
-line(element("h2","",label),sw))}behavior.append(element("small","hint","自动识别仅发送节目名到当前来源，可随时关闭。"));const safety=section("内容过滤");
-body.append(safety);safety.append(line(...filters.map(([name],i)=>button(name,()=>save2({packs:prefs.packs.includes(i)?prefs.packs.filter(n=>n!==i):[...prefs.packs,i]}),prefs.packs.
-includes(i)?"chosen":""))));const styleBox=section("显示区域");body.append(styleBox);renderPlaybackSettings({...context(ticket),save:save2,body:styleBox})}chrome.storage.local.
-get("source").then(x=>{if(sources[x.source])source=x.source;route(view);styled.then(()=>{panel.hidden=false})});return host}function primary(){return[...document.querySelectorAll("video")].sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0]}function attach(){const host=element("div");
+sor: pointer;\n  white-space: nowrap;\n  transition:\n    box-shadow 0.16s,\n    transform 0.16s;\n}\nbutton:hover {\n  background: var(--soft);\n  color: var(--accent);\n}\nbutton:active {\n\
+  transform: scale(0.97);\n}\nbutton:disabled {\n  opacity: 0.52;\n  cursor: default;\n}\nbutton:focus-visible,\nsummary:focus-visible {\n  outline: 2px solid var(--accent);\n}\n.round {\n  b\
+order-radius: 50%;\n  width: 32px;\n  height: 32px;\n  padding: 0;\n  display: grid;\n  place-items: center;\n  color: var(--sub);\n  background: color-mix(in srgb, var(--paper) 62%, tran\
+sparent);\n  position: relative;\n}\n.round:hover {\n  box-shadow: 0 4px 10px #51419618;\n  background: var(--paper);\n}\n.working::after {\n  content: "";\n  width: 9px;\n  height: 9px;\n  p\
+osition: absolute;\n  top: 0;\n  right: 0;\n  border-radius: 50%;\n  border: 1px solid var(--paper);\n  background: #ff865e;\n}\n.glyph {\n  width: 17px;\n  height: 17px;\n  fill: none;\n  st\
+roke: currentColor;\n  stroke-linecap: round;\n  stroke-linejoin: round;\n  stroke-width: 1.9;\n  flex: none;\n}\ninput:not([type="checkbox"]),\nselect {\n  min-width: 0;\n  flex: 1;\n  heig\
+ht: 38px;\n  border: 1px solid var(--edge);\n  border-radius: 14px;\n  padding: 0 12px;\n  background: var(--paper);\n  font-size: 13px;\n}\ninput:focus,\nselect:focus {\n  outline: 2px sol\
+id var(--accent);\n  outline-offset: -1px;\n}\ninput::placeholder {\n  color: var(--sub);\n}\ninput[type="checkbox"],\nprogress {\n  accent-color: var(--accent);\n}\nprogress {\n  width: 100%\
+;\n  height: 8px;\n}\nnav {\n  display: flex;\n  padding: 4px;\n  margin: 0 18px 4px;\n  border: 1px solid color-mix(in srgb, var(--paper) 76%, transparent);\n  border-radius: 21px;\n  back\
+ground: color-mix(in srgb, var(--paper) 66%, transparent);\n  box-shadow: 0 6px 18px #22205c06;\n}\nnav button {\n  font-size: 13px;\n  color: var(--sub);\n  flex: 1;\n  padding: 0;\n  min\
+-width: 0;\n  min-height: 34px;\n  border-radius: 17px;\n  background: none;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n}\nnav .on,\nnav .on:hover,\n.\
+primary,\n.primary:hover {\n  background: linear-gradient(120deg, #7664f8, #5c4ad8);\n  color: white;\n  box-shadow: 0 4px 11px #4a36d02b;\n}\n.primary {\n  padding: 8px 17px;\n  min-heigh\
+t: 37px;\n}\n.primary:hover {\n  filter: brightness(1.07);\n}\nsection {\n  padding: 14px 18px 24px;\n  flex: 1;\n  min-height: 0;\n  overflow: auto;\n  overscroll-behavior: contain;\n  scrol\
+lbar-width: thin;\n  scrollbar-color: var(--edge) transparent;\n}\nsection > .line {\n  margin-bottom: 10px;\n}\n.searchbar {\n  background: var(--paper);\n  color: var(--sub);\n  border-ra\
+dius: 24px;\n  padding: 4px 5px 4px 15px;\n  border: 1px solid var(--edge);\n  box-shadow: 0 5px 17px #22205708;\n  gap: 0;\n}\n.searchbar:focus-within {\n  border-color: var(--accent);\n \
+ box-shadow: 0 0 0 3px var(--soft);\n}\n.searchbar input[type="search"] {\n  outline: none;\n  border: none;\n  background: none;\n  color: var(--ink);\n  padding: 0 9px;\n}\n.searchbar .pr\
+imary {\n  border-radius: 19px;\n  min-height: 36px;\n  font-size: 13px;\n  padding: 6px 21px;\n}\n.searchbar + .line {\n  margin: 13px 2px 7px;\n}\n.searchbar + .line button {\n  display: f\
+lex;\n  align-items: center;\n  gap: 4px;\n}\n.sources {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 7px;\n}\n.sources button {\n  border-color: var(--edge\
+);\n  padding: 8px 0;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  min-height: 37px;\n}\n.sources button::before {\n  content: "";\n  background: var(--dot, #8173f6)\
+;\n  border-radius: 50%;\n  display: inline-block;\n  width: 6px;\n  height: 6px;\n  vertical-align: 2px;\n  margin-right: 6px;\n}\n[data-source="iqiyi"] {\n  --dot: #52bf60;\n}\n[data-source\
+="mango"] {\n  --dot: #ff8f3f;\n}\n[data-source="tencent"] {\n  --dot: #3c9ff5;\n}\n[data-source="bili"] {\n  --dot: #ef89ae;\n}\n[data-source="youku"] {\n  --dot: #47c9df;\n}\n[data-source="s\
+ohu"] {\n  --dot: #ef6557;\n}\n[data-source="migu"] {\n  --dot: #e370d8;\n}\n.sources button:has(b)::before {\n  display: none;\n}\nbutton b {\n  margin-left: 3px;\n  font-size: 10px;\n  font-\
+variant-numeric: tabular-nums;\n}\n.accent,\n.muted {\n  background: transparent;\n  color: var(--accent);\n  padding: 5px 7px;\n}\n.muted {\n  color: var(--sub);\n}\n.chosen,\n.sources .chose\
+n {\n  background: var(--soft);\n  color: var(--accent);\n  border-color: color-mix(in srgb, var(--accent) 48%, transparent);\n}\n.tile {\n  display: flex;\n  flex-direction: column;\n  al\
+ign-items: flex-start;\n  text-align: left;\n  gap: 5px;\n  width: 100%;\n  min-width: 0;\n  flex: 1;\n  white-space: normal;\n  border: 1px solid var(--edge);\n  margin: 4px 0;\n  padding:\
+ 12px 14px;\n  border-radius: 18px;\n  box-shadow: 0 2px 4px #2e245303;\n}\n.tile:hover {\n  box-shadow: 0 6px 15px #4e39ae0d;\n  border-color: color-mix(in srgb, var(--accent) 42%, tran\
+sparent);\n}\n.tile strong {\n  font-size: 13px;\n  line-height: 1.55;\n  display: -webkit-box;\n  -webkit-box-orient: vertical;\n  -webkit-line-clamp: 2;\n  overflow: hidden;\n  overflow-w\
+rap: anywhere;\n}\n.tile small {\n  font-weight: 400;\n}\n.tile.match {\n  border-color: color-mix(in srgb, var(--accent) 58%, transparent);\n  background: linear-gradient(125deg, var(--s\
+oft), var(--paper));\n  color: var(--accent);\n}\n.match small {\n  color: var(--accent);\n}\n.hint {\n  display: block;\n  margin: 11px 1px;\n  overflow-wrap: anywhere;\n}\n.center {\n  text-\
+align: center;\n  display: block;\n  margin: 5px 0;\n}\nh2.center {\n  font-size: 16px;\n  letter-spacing: 0.6px;\n}\n.art {\n  text-align: center;\n  margin: 16px auto 4px;\n  color: var(--a\
+ccent);\n  width: 86%;\n}\n.art svg {\n  display: block;\n  width: 100%;\n  height: auto;\n}\n.results > .line:first-child {\n  margin-top: 18px;\n}\n.suggest {\n  display: block;\n  margin: 12\
+px auto;\n  color: var(--accent);\n  background: var(--soft);\n  max-width: 96%;\n  white-space: normal;\n}\n.ellipsis {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: now\
+rap;\n}\n.line span {\n  flex: 1;\n  font-size: 12px;\n  overflow-wrap: anywhere;\n}\n.activeText,\n.quality-best {\n  color: var(--accent);\n  font-weight: bold;\n}\noutput:not(:empty) {\n  po\
+sition: absolute;\n  bottom: 14px;\n  left: 16px;\n  right: 16px;\n  color: white;\n  background: var(--raised);\n  box-shadow: 0 5px 16px #0002;\n  border-radius: 17px;\n  padding: 12px 1\
+6px;\n  overflow-wrap: anywhere;\n  font-size: 13px;\n  pointer-events: none;\n}\n.categories {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 5px;\n  margin: 4px 0 10px;\n}\n.categories butto\
+n {\n  min-height: 28px;\n  padding: 4px 8px;\n  font-variant-numeric: tabular-nums;\n}\n.context:empty {\n  display: none;\n}\n.context .hint {\n  margin: 8px 0 0;\n  display: block;\n}\n.sur\
+face {\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  padding: 13px;\n  border-radius: 18px;\n  margin: 9px 0;\n}\n.surface .line {\n  margin: 6px 0;\n}\n.surface .hint {\n\
+  margin: 6px 0;\n}\n.toolsbox button:not(.chosen, .primary, .accent, .muted) {\n  background: var(--bg);\n}\nsection[data-page="3"] > .line {\n  flex-wrap: wrap;\n}\nsection[data-page="3"\
+] h2 {\n  font-size: 13px;\n}\nsection[data-page="3"] > .line button {\n  padding-inline: 8px;\n}\n@media (max-width: 380px) {\n  nav .glyph,\n  .sources button::before,\n  .brand {\n    dis\
+play: none;\n  }\n  .topbar {\n    padding-inline: 12px;\n  }\n  section {\n    padding-inline: 10px;\n  }\n  .topbar .round:first-of-type {\n    margin-left: auto;\n  }\n  .line {\n    flex-w\
+rap: wrap;\n  }\n  .line .tile {\n    min-width: 45%;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  * {\n    transition: none !important;\n  }\n}\n\n.setting-group {\n  padding: 13px 14\
+px;\n  margin: 0 0 12px;\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  border-radius: 21px;\n}\n.setting-group .setting-title {\n  color: var(--accent);\n  font-size: 1\
+3px;\n  letter-spacing: 0.8px;\n  margin: 1px 0 9px;\n}\n.setting-group > .line {\n  min-height: 37px;\n  gap: 4px;\n  flex-wrap: wrap;\n}\n.setting-group > .line h2 {\n  font-weight: 500;\n}\
+\n.setting-group > .line button:not(.switch) {\n  background: var(--bg);\n  border-radius: 12px;\n  font-size: 12px;\n  padding: 4px 8px;\n  min-height: 29px;\n}\n.setting-group > .line bu\
+tton.chosen {\n  background: var(--soft);\n  border-color: transparent;\n}\n.setting-group > .hint {\n  margin: 6px 0 0;\n}\n.switch {\n  width: 39px;\n  min-height: 23px;\n  height: 23px;\n \
+ padding: 2px;\n  background: color-mix(in srgb, var(--sub) 38%, var(--paper));\n  position: relative;\n}\n.switch::after {\n  content: "";\n  display: block;\n  width: 17px;\n  height: 17\
+px;\n  background: white;\n  border-radius: 50%;\n  box-shadow: 0 1px 5px #1b16343d;\n  transition: transform 0.16s;\n}\n.switch[aria-checked="true"] {\n  background: #705cee;\n}\n.switch[a\
+ria-checked="true"]::after {\n  transform: translateX(16px);\n}\n.activity {\n  font-size: 12px;\n  background: var(--soft);\n  color: var(--accent);\n  min-height: 25px;\n  padding: 3px 1\
+0px;\n  margin: 4px 18px 0;\n}\n\n.archive > .archive-message:empty,\n.archive-undo:empty {\n  display: none;\n}\n.archive .line {\n  margin: 6px 0;\n  flex-wrap: wrap;\n  gap: 5px;\n}\n.archiv\
+e .line:first-child {\n  margin-top: 0;\n}\n.archive input[type="search"] {\n  width: 100%;\n  margin: 7px 0;\n}\n.archive-group,\n.archive-settings,\n.archive-empty {\n  margin: 12px 0;\n  p\
+adding: 12px 13px;\n  border-radius: 20px;\n  background: var(--paper);\n  border: 1px solid var(--edge);\n}\n.archive-group .line:first-child {\n  margin-bottom: 0;\n}\n.archive-fold {\n  \
+font-size: 14px;\n  flex: 1;\n  text-align: left;\n  padding: 0;\n  min-width: 75px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.archive-source {\n  display: block;\n  margin-botto\
+m: 6px;\n}\n.archive .archive-entry {\n  flex-wrap: nowrap;\n  border-top: 1px solid var(--edge);\n  padding-top: 6px;\n  margin: 3px 0;\n}\n.archive button {\n  padding-inline: 8px;\n}\n.arc\
+hive .tile {\n  border: none;\n  box-shadow: none;\n  padding: 8px;\n  gap: 4px;\n  min-width: 0;\n}\n.archive .archive-star {\n  font-size: 20px;\n  padding: 3px;\n}\n.archive .archive-resum\
+e {\n  margin: 0 0 9px 6px;\n  gap: 10px;\n}\n.archive-resume .chosen {\n  border-radius: 18px;\n  padding-inline: 12px;\n  font-variant-numeric: tabular-nums;\n}\n.archive-undo {\n  backgro\
+und: var(--soft);\n  padding: 5px 10px;\n  border-radius: 14px;\n}\n.archive-danger {\n  color: light-dark(#b22d46, #ff9aaf);\n  background: light-dark(#ffedf1, #3e232e);\n}\n.archive-mess\
+age,\n.archive-empty {\n  display: block;\n  margin-top: 12px;\n}\n.archive-empty {\n  text-align: center;\n  padding: 30px;\n}\n.archive-settings select {\n  flex: none;\n  max-width: 58%;\n}\
+\n.archive-settings small {\n  display: block;\n  margin: 10px 0;\n}\n\n.playfold {\n  margin: 7px 0;\n  border: 1px solid var(--edge);\n  background: var(--paper);\n  padding: 0 11px;\n  bor\
+der-radius: 13px;\n}\n.playfold summary {\n  cursor: pointer;\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--accent);\n  padding: 8px 0;\n}\n.playfold[open] {\n  padding-bottom: 10\
+px;\n}\n.playfold[open] > summary {\n  margin-bottom: 9px;\n  border-bottom: 1px solid var(--edge);\n}\n.playfold .line {\n  margin: 5px 0;\n  flex-wrap: wrap;\n}\n.playfold .hint {\n  margin\
+: 7px 0;\n  line-height: 1.7;\n}\n.playfold button,\n.playrows button {\n  font-size: 12px;\n  min-height: 28px;\n  padding: 4px 6px;\n}\n.playfold button:not(.muted, .accent, .chosen) {\n  \
+background: var(--bg);\n}\n.playkeys {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: 6px 10px;\n  margin-bottom: 10px;\n}\n.playkeys label,\n.playcheck {\n  display: flex;\n  a\
+lign-items: center;\n  gap: 7px;\n  font-size: 12px;\n}\n.playkeys label {\n  justify-content: space-between;\n}\n.playkeys input:not([type="checkbox"]) {\n  width: 45px;\n  flex: none;\n  h\
+eight: 30px;\n  text-align: center;\n}\n.playcheck {\n  padding: 5px 0;\n  word-break: break-word;\n  cursor: pointer;\n}\n.playcheck input {\n  flex: none;\n  width: 15px;\n  height: 15px;\n \
+ accent-color: var(--accent);\n}\n.playvalue {\n  flex: 1;\n  min-width: 55px;\n  text-align: center;\n  color: var(--accent);\n  font-size: 13px;\n}\n.playrows .line {\n  gap: 3px;\n  paddin\
+g: 6px 0;\n  border-bottom: 1px solid var(--edge);\n}\n.playrows .line:hover {\n  background: var(--paper);\n}\n.playrows .line span {\n  overflow-wrap: anywhere;\n}\n.playrows .line .muted\
+:first-child {\n  font-variant-numeric: tabular-nums;\n  padding-left: 0;\n}\n.playquick {\n  margin: 10px 0 8px;\n  flex-wrap: wrap;\n}\n.playquick button {\n  border-radius: 99px;\n  paddi\
+ng: 5px 11px;\n}\n.playquick > button {\n  margin-inline-start: auto;\n}\n.playmodes {\n  padding: 3px;\n  gap: 0;\n  border-radius: 24px;\n  background: var(--soft);\n}\n.playmodes button {\n\
+  color: var(--sub);\n  background: transparent;\n}\n.playmodes button[aria-pressed="true"] {\n  background: var(--paper);\n  color: var(--accent);\n  box-shadow: 0 1px 5px #18103a18;\n}\n\
+.playmodes button:hover {\n  color: var(--accent);\n}\n.playquick > button:hover {\n  background: var(--soft);\n}\n.playquick + .line {\n  margin-bottom: 7px;\n}\ninput[type="range"]:not([t\
+ype="checkbox"]) {\n  accent-color: var(--accent);\n  height: 30px;\n}\n\n.floating {\n  width: min(var(--sheet-width, 100vw), 460px);\n  max-width: 100vw;\n  height: min(76dvh, 680px, var\
+(--available, 100dvh));\n  max-height: min(100dvh, calc(var(--available, 100dvh) - env(safe-area-inset-top)));\n  container-type: size;\n  border-radius: 26px 26px 0 0;\n  padding-bott\
+om: env(safe-area-inset-bottom);\n}\n.topbar { padding: 13px 14px 9px; }\nsection { overscroll-behavior: contain; padding-inline: 14px; scroll-padding-block: 10px; }\nnav { margin-inli\
+ne: 12px; }\nnav button, .sources button, .primary, .topbar .round, .searchbar .primary { min-height: 40px; }\n.topbar .round { width: 40px; }\n.line .tile ~ button { min-width: 40px;\
+ min-height: 40px; border: 1px solid var(--edge); }\n.playquick button, .playrows button, .playfold button,\n.setting-group > .line button:not(.switch) { min-height: 36px; }\n.setting\
+-group > .line { min-height: 42px; }\n.playrows .line { flex-wrap: nowrap; }\n.playrows .line span { min-width: 0; font-size: 13px; }\n.playrows button { padding-inline: 6px; }\ninput:\
+not([type=checkbox]), select, .searchbar input[type=search] { font-size: 16px; }\nbutton { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }\nbutton:active:not(\
+:disabled) { filter: brightness(.92); }\n@media (orientation: portrait) {\n  nav button, .sources button, .topbar .round { min-height: 44px; }\n  .topbar .round { width: 44px; }\n}\n.so\
+urces { grid-template-columns: repeat(6,minmax(0,1fr)); }\n.sources button { grid-column: span 2; }\n.sources button:nth-child(n+4) { grid-column: span 3; }\n@media (orientation: land\
+scape), (max-height: 490px) {\n  .floating { height: var(--available); border-radius: 22px 0 0 22px; }\n  .topbar { padding-block: 4px; }\n  section { padding-block: 8px 20px; }\n}\n@co\
+ntainer (width < 381px) {\n  .searchbar { flex-wrap: nowrap; }\n  .topbar { flex-wrap: nowrap; gap: 7px; }\n  .results > .art { max-width: 178px; margin-top: 9px; }\n  .topbar .brand {\
+ font-size: 10px; }\n}\n@container (width < 345px) {\n  .topbar .brand, nav .glyph { display: none; }\n  .topbar h1 { margin-right: auto; font-size: 16px; }\n}\n/* The visual viewport ca\
+n shrink without a media-query resize when the IME opens. */\n@container (height < 340px) {\n  .topbar, section { padding-block: 4px; }\n  nav { margin-bottom: 0; padding: 2px; }\n  na\
+v button, .topbar .round { min-height: 36px; }\n  .topbar .round { width: 36px; }\n}\n@container (height < 245px) {\n  nav:has(~ section input:focus) { display: none; }\n  .topbar .bran\
+d, .topbar img { display: none; }\n  .topbar h1 { margin-right: auto; font-size: 15px; }\n  .activity { max-height: 28px; overflow: hidden; }\n}\n';const panel=element("main",popup?
+"popup":"floating");const logo=element("img");logo.src=chrome.runtime.getURL("icons/48.png");logo.alt="";const tool=(label,name,fn)=>{const b=button("",fn,"round");b.append(icon(name));
+b.title=label;b.setAttribute("aria-label",label);return b};const queue=tool("下载任务","downloads",()=>openPage(downloads));const savedShows=tool("我的追剧","follow",()=>openPage(
+ui=>following(ui,episodes)));const header=line(logo,element("h1","","弹幕嫁接"),element("small","brand","v"+chrome.runtime.getManifest().version),savedShows,queue,tool("关闭",
+"close",close));const nav=element("nav"),body=element("section"),toast=element("output");header.classList.add("topbar");toast.setAttribute("role","status");const activity=button("",
+()=>queue.click(),"activity");activity.hidden=true;panel.append(header,nav,activity,body,toast);const check=async()=>{if(!host.isConnected||!chrome.runtime?.id)return;try{const jobs=await rpc(
+"progress");const job=jobs.find(j=>j.state==="loading");queue.classList.toggle("working",!!job);queue.title=job?(job.total?job.done+"/"+job.total+" 段 · ":"")+count(job.count)+" \
+条 · 查看下载":"下载任务";if(job&&toast.textContent.startsWith("正在获取"))toast.textContent="正在获取 · "+queue.title;const note=job?job.total?"已获取 "+job.
+done+"/"+job.total+" 段 · "+count(job.count)+" 条":"正在连接 "+sources[job.source]:"";activity.hidden=!note;if(note&&activity.textContent!==note)activity.textContent=note;setTimeout(
+check,job?650:2200)}catch{}};setTimeout(check,400);root.append(style);const styled=Promise.resolve();root.append(panel);let discovered=false,view=status?.playing?2:0,epoch=0,source="\
+iqiyi",comparison=false,term="",results=new Map,noticeTimer,prefs;const display=(...nodes)=>body.replaceChildren(...nodes);const notice=s=>{toast.textContent=s;clearTimeout(noticeTimer);
+noticeTimer=setTimeout(()=>toast.textContent="",3800)};const guard=fn=>async(...a)=>{try{await fn(...a)}catch(e){notice(e.message)}};const use=guard(async(key,mode="replace",resume=false)=>{
+notice("正在装填…");const result=await send({action:"load",key,mode,resume});notice("已装填 "+count(result.n)+" 条弹幕");if(!popup)setTimeout(close,600)});function context(ticket){
+return{ticket,active:()=>ticket===epoch,host,body,display,notice,route,guard,use,send,status,button,line,input,tile,count,el:element,prefs,back:()=>route(view)}}function openPage(renderer){
+body.scrollTop=0;body.dataset.page="sub";guard(renderer)(context(++epoch))}async function route(i){view=i;const ticket=++epoch;body.scrollTop=0;body.dataset.page=i;nav.replaceChildren(
+...tabs.map((t,j)=>{const b=button(t,()=>route(j),j===i?"on":"");b.prepend(icon(["search","archive","play","tune"][j]));b.setAttribute("aria-pressed",String(i===j));return b}));prefs=
+await preferences();if(ticket!==epoch)return;panel.dataset.theme=prefs.theme;display(element("small","hint","读取中…"));await guard([search,library,playing,settings][i])(ticket)}
+async function search(ticket){const subs=await follows();if(ticket!==epoch)return;const q=input("输入节目名、BV 号或 ss 号");q.value=term;const submit=button("搜索",()=>run2(
+q.value),"primary");q.type="search";q.oninput=()=>{if(!q.value)run2("")};const form=line(q,submit),chips=element("div","sources"),rows=element("div","results");form.classList.add("\
+searchbar");form.prepend(icon("search"));const compare=button("全网比源",()=>{comparison=!comparison;if(q.value.trim())run2(q.value);else draw()});compare.prepend(icon("compare"));
+const caption=line(element("h2","","选择来源"),compare);const hint=status?.video?status?.name||"":"";let autoOpen=false;q.addEventListener("input",()=>autoOpen=false);const context2=element(
+"div","context");display(form,caption,chips,context2,rows);q.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)run2(q.value)};function draw(){if(epoch!==ticket)return;q.placeholder=
+"输入剧名或综艺名";q.setAttribute("aria-label","节目名称");context2.replaceChildren();if(source==="sohu")context2.append(element("small","hint","搜狐搜名不稳定，也可输入专辑 ID"));
+if(source==="youku"||source==="migu")context2.append(element("small","hint","可搜索和选集，获取弹幕需在偏好中连接兼容服务"));if(source==="ddp")context2.append(
+element("small","hint","请先在偏好中连接弹弹play 兼容服务"));compare.className=comparison?"accent chosen":"accent";compare.setAttribute("aria-pressed",String(comparison));
+chips.replaceChildren(...Object.entries(sources).map(([k,name])=>{const a=results.get(k);const b=button(name,()=>{source=k;chrome.storage.local.set({source});if(q.value.trim()!==term||
+!results.has(k))run2(q.value);else draw()},k===source?"chosen":"");b.dataset.source=k;b.setAttribute("aria-pressed",String(k===source));if(comparison&&a!==void 0)b.append(element("\
+b","",Array.isArray(a)?a.length:a===null?"…":"!"));return b}));const list=results.get(source);if(list===void 0){const art=artwork();rows.replaceChildren(...subs.length?[line(element(
+"h2","","继续追剧"),button("全部",()=>savedShows.click(),"accent")),...subs.slice(0,2).map(item=>tile(item.show.title,sources[item.source]+" · "+(item.last?.title||"查看分集"),
+()=>episodes(item.source,item.show)))]:[art,element("h2","center","让弹幕跟着你走"),element("small","center",status?.video?"搜到节目后，点选分集即可加载到当前视频":
+"先缓存，再到视频页点「弹」加载")]);if(hint&&!term)rows.append(button("识别到「"+hint+"」 · 点击搜索",()=>run2(hint),"suggest"));return}if(list===null){rows.
+replaceChildren(element("small","hint","正在查询 "+sources[source]+"…"));return}if(!Array.isArray(list)||!list.length){rows.replaceChildren(element("small","hint",Array.isArray(
+list)?"没有匹配节目，可切换来源或试试不带季数的剧名":list),button("重试",()=>run2(term),"accent"));return}rows.replaceChildren(element("small","hint",sources[source]+
+"  ·  "+list.length+" 个结果"));const sorted=[...list].sort((a,b)=>Number(sameShow(b.title,suggest(term)||term))-Number(sameShow(a.title,suggest(term)||term)));if(autoOpen&&!comparison&&
+q.value===hint&&term===hint){const exact=sorted.filter(s=>sameShow(s.title,hint));autoOpen=false;if(exact.length===1){episodes(source,exact[0]);return}}for(const s of sorted)rows.append(
+tile(s.title,sources[source]+(s.video?"  ·  单集":"  ·  查看分集"),()=>episodes(source,s)))}function run2(value){const keyword=value.trim();if(comparison&&/^https?:/i.test(
+keyword))comparison=false;q.value=keyword;if(keyword!==term)results=new Map;term=keyword;if(keyword){if(/^https?:/i.test(keyword)){if(!["tencent","bili","migu","sohu"].includes(source)){
+notice("请先切到链接对应的来源");return}comparison=false}const map=results;for(const key of comparison&&!/^https?:/i.test(keyword)?Object.keys(sources):[source]){if(map.
+get(key)===null||Array.isArray(map.get(key))&&map.get(key).length)continue;map.set(key,null);searchShows(keyword,query2=>rpc("search",{source:key,q:query2})).then(a=>map.set(key,a),
+e=>map.set(key,e.message)).finally(()=>{if(map===results)draw()})}}draw()}if(!discovered&&prefs.discover&&status?.confident&&!term){discovered=true;const known=matchFollow(subs,status);
+if(known){source=known.source;term=known.show.title;results.set(source,[known.show]);return episodes(source,known.show)}if(source==="ddp"){draw();return}autoOpen=true;run2(hint)}else
+draw()}async function episodes(src,show){const token=++epoch;source=src;const back=button("‹ 返回",()=>route(0),"accent");display(back,element("small","hint","获取分集…"));
+await guard(async()=>{let eps,cache;try{[eps,cache]=await Promise.all([rpc("list",{source:src,show}),rpc("library")]);if(!eps.length)throw Error("没有找到可用分集")}catch(e){
+if(epoch===token)display(back,element("small","hint",e.message),button("重新获取",()=>episodes(src,show),"accent"));return}if(epoch!==token)return;const playingNow=status?.video?
+await send({action:"now"}).catch(()=>null):null;let sub=(await follows()).find(x=>x.source===src&&x.show.id===show.id);if(token!==epoch)return;const page=adjustedPage(status,sub);const ranked=recommendations(
+page,show,eps);const certain=strongMatch(page,show,ranked);const pair=joinSuggestion(eps,page,show);const original=[...eps];const saved=new Set(cache.map(c=>c.key));const rows=element(
+"div"),filter=input("筛选期数、日期或标题");let active="全部";const categories=element("div","categories");const kinds=classifyEpisodes(eps);eps.sort((a,b)=>Number(kinds.
+get(a)!=="正片")-Number(kinds.get(b)!=="正片"));const counts=new Map([["全部",eps.length]]);for(const ep of eps){const kind=kinds.get(ep);counts.set(kind,(counts.get(kind)||0)+
+1)}for(const kind of["全部","正片","加更","花絮","纯享","预告","其他"]){if(!counts.has(kind))continue;const tab=button(kind+" "+counts.get(kind),()=>{active=kind;draw()});
+tab.dataset.kind=kind;categories.append(tab)}const box=element("div","surface toolsbox");box.hidden=true;let mode="";const toggle2=(key2,fn)=>{box.replaceChildren();mode=mode===key2?
+"":key2;box.hidden=!mode;if(mode)fn()};const follow2=button(sub?"已追剧":"＋ 追剧",()=>toggle2("follow",()=>{editFollow(context(token),box,src,show,sub,item=>{mode="";box.hidden=
+true;sub=item;follow2.textContent=sub?"已追剧":"＋ 追剧";follow2.classList.toggle("chosen",!!sub)})}),sub?"chosen":"accent");const schedule2=guard(async targets=>{const n=await rpc(
+"queue",{source:src,show,episodes:targets});notice(n?"已加入 "+n+" 集 · 右上角查看下载":"已缓存或没有更多待下载分集");mode="";box.hidden=true});const batch=button(
+"批量缓存",()=>toggle2("batch",()=>{const list=visible(),anchor=ranked.find(x=>x.selected)?.ep||original.find(x=>x.id===sub?.last?.id)||original.find(x=>x.id===playingNow?.ep?.
+id&&playingNow.source===src&&playingNow.show.id===show.id);const targets=anchor?upcoming(original,anchor,3,sub?.extras):list.filter(e=>!saved.has(key(e))).slice(0,3);const start=input(
+"起始"),end=input("结束");for(const field of[start,end]){field.type="number";field.min=1;field.max=9999}box.append(element("small","hint",anchor?"从「"+anchor.title+"」之后开始":
+"将按筛选结果的顺序缓存"),button((anchor?"缓存后续 ":"缓存前 ")+targets.length+" 集",()=>schedule2(targets),"chosen"),element("small","hint","按期数或集数指定范围，沿用当前分类。无\
+编号时按列表序号。"),line(start,end,button("加入下载",()=>{if(!start.value||!end.value||!start.validity.valid||!end.validity.valid||+start.value>+end.value)return notice(
+"请填写正确的集数范围");const targets2=list.filter((x,i)=>{const n=mark(x.title)?.n??i+1;return n>=+start.value&&n<=+end.value});if(targets2.length>10&&!confirm("下载 "+
+targets2.length+" 条分集弹幕？"))return;schedule2(targets2)},"primary")))}));const compare=button("比同集",()=>toggle2("compare",()=>{const sel=element("select");sel.setAttribute(
+"aria-label","选择比较分集");for(const[i,x]of eps.entries()){const opt=element("option","",x.title);opt.value=i;opt.selected=x.id===ranked[0]?.ep.id;sel.append(opt)}box.append(
+element("small","hint","选择基准分集，按节目名检索其他来源。"),line(sel,button("查找同集",()=>openPage(ui=>compareSources({...ui,back:()=>episodes(src,show)},
+show,src,eps[+sel.value])),"primary")))}));const join=button("发现上下集 · 拼接",()=>toggle2("join",()=>{const field=input("下集起点（秒）");field.type="number";field.
+step="0.1";field.value=pair.at;box.append(element("small","hint",pair.first.title+" ＋ "+pair.second.title),element("small","hint","下集起点（秒） · 预计 "+clock(pair.at)),
+line(field,button("拼接加载",guard(async()=>{const joinAt=Number(field.value);if(!(joinAt>0&&joinAt<page.duration))throw Error("起点应在当前视频时长内");notice("正在获取\
+上下集…");for(const ep of[pair.first,pair.second])await cacheEp(ep);if(token!==epoch)return;await send({action:"select",source:src,show,ep:pair.first,mode:"replace"});const result=await send(
+{action:"select",source:src,show,ep:pair.second,mode:"join",joinAt});notice("已拼接 "+count(result.n)+" 条弹幕")}),"primary")))}),"chosen");const key=ep=>safeId(src,show.id,ep.
+id);const visible=()=>eps.filter(e=>{if(active!=="全部"&&kinds.get(e)!==active)return false;const f=filter.value.trim();return/^\d{1,3}$/.test(f)&&mark(e.title)?+f===mark(e.title).
+n:e.title.includes(f)||!!e.date?.includes(f)});const cacheEp=async ep=>{const id=await rpc("cache",{source:src,show,ep});saved.add(id);draw();return id};let choice=0;const select=(ep,mode2)=>guard(
+async()=>{const turn=++choice;notice("正在获取 "+ep.title);if(status?.video){const r=await send({action:"select",source:src,show,ep,mode:mode2});if(turn!==choice||epoch!==token)
+return;if(mode2==="replace")afterPlay({source:src,show,ep},original).catch(()=>{});saved.add(key(ep));draw();notice("已装填 "+count(r.n)+" 条弹幕");if(!popup)setTimeout(close,
+650)}else{await cacheEp(ep);notice("已存入弹幕库")}});function draw(){for(const item of categories.children){item.classList.toggle("chosen",item.dataset.kind===active);item.setAttribute(
+"aria-pressed",String(item.dataset.kind===active))}const a=visible();rows.replaceChildren(element("small","hint",a.length+" 集 · "+(status?.video?"点击装填，＋叠加，接 按当前时间拼接":
+"点击选集存入弹幕库")));const highlights=new Map(ranked.map(x=>[x.ep,x]));const ordered2=[...ranked.map(x=>x.ep).filter(ep=>a.includes(ep)),...a.filter(ep=>!highlights.has(
+ep))];for(const ep of ordered2){const match=highlights.get(ep);const hit=match?.selected;const b=tile(ep.title,(match?(hit?certain?"当前页推荐":"建议核对":"可能匹配")+
+" · "+match.reasons.join(" · ")+" · ":ep.date?ep.date+" · ":"")+(saved.has(key(ep))?"已缓存":ep.duration?clock(ep.duration):sources[src]),select(ep,"replace"));if(hit)b.classList.
+add("match");const group=line(b);if(status?.video){const plus=button("＋",select(ep,"overlay")),append=button("接",select(ep,"join"));plus.title="与当前弹幕叠加";append.title=
+"接在当前播放位置之后";group.append(plus,append)}rows.append(group)}}body.scrollTop=0;filter.oninput=draw;display(line(back,element("h2","ellipsis",show.title),follow2),line(
+filter,batch,compare),...pair?[join]:[],box,categories,rows);draw()})()}function library(ticket){return renderLibrary(context(ticket))}function playing(ticket){return renderPlaying(
+context(ticket))}async function settings(ticket){if(ticket!==epoch)return;const save2=guard(async change=>{const scroll=body.scrollTop;await chrome.storage.local.set({prefs:{...await preferences(),
+...change}});if(ticket===epoch){await route(3);body.scrollTop=scroll}});const section=(label,...nodes)=>{const box=element("div","setting-group");box.append(element("h2","setting-t\
+itle",label),...nodes);return box};const options=(name,key,choices)=>line(element("h2","",name),...choices.map(([v,t])=>button(t,()=>save2({[key]:v}),prefs[key]===v?"chosen":"")));
+display(section("外观与排版",options("主题","theme",[["auto","系统"],["light","浅色"],["dark","深色"]]),options("密度","density",[[0,"清爽"],[1,"标准"],[2,"满屏"],
+[3,"自适应"]]),options("折叠","fold",[[0,"关"],[8,"8 秒"],[30,"30 秒"],[120,"2 分"],[300,"5 分"]]),options("字号","font",[[17,"小"],[22,"中"],[28,"大"]])));const behavior=section(
+"观看习惯");body.append(behavior);for(const[key,label]of[["fuzzy","相似弹幕合并"],["safe","避开底部字幕"],["auto","同页自动续集"],["discover","打开面板自动搜剧名"]]){
+const sw=button("",()=>save2({[key]:!prefs[key]}),"switch");sw.setAttribute("role","switch");sw.setAttribute("aria-label",label);sw.setAttribute("aria-checked",String(!!prefs[key]));
+behavior.append(line(element("h2","",label),sw))}behavior.append(element("small","hint","自动识别仅发送节目名到当前来源，可随时关闭。"));const safety=section(
+"内容过滤");body.append(safety);safety.append(line(...filters.map(([name],i)=>button(name,()=>save2({packs:prefs.packs.includes(i)?prefs.packs.filter(n=>n!==i):[...prefs.packs,
+i]}),prefs.packs.includes(i)?"chosen":""))));const styleBox=section("显示区域");body.append(styleBox);renderPlaybackSettings({...context(ticket),save:save2,body:styleBox})}chrome.
+storage.local.get("source").then(x=>{if(sources[x.source])source=x.source;route(view);styled.then(()=>{panel.hidden=false})});return host}function primary(){return[...document.querySelectorAll("video")].sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0]}function attach(){const host=element("div");
 host.id="graft-view";host.style.cssText="all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483646;display:block";const root=host.attachShadow({mode:"closed"});document.
 documentElement.append(host);const stage=element("div","stage"),canvas=element("canvas"),pen=canvas.getContext("2d");const css=element("style");css.textContent="*{box-sizing:border\
 -box} .stage{position:absolute;overflow:hidden} canvas{display:block;width:100%;height:100%} button,.hint{font:600 12px/1.5 system-ui,sans-serif;border:0;border-radius:9px;backgrou\
@@ -703,81 +744,124 @@ seasonOffset;return chrome.storage.local.set(data)}let inherited=true;const watc
 catch(()=>{})};function bind(v){video?.removeEventListener("ended",watched);video=v;src=v.currentSrc;v.addEventListener("ended",watched)}function stop(){ticket++;clearChoice();video?.
 removeEventListener("ended",watched);meta=null;raw=[];clean=[];hit=[];lanes=[];scoped={};hidden=held=false;inspect.hidden=true;lines=[];stage.hidden=true;inspect.hidden=true;cancelAnimationFrame(
 frame)}async function load(args,v=primary(),url=v?.currentSrc){if(!v)throw Error("当前页面没有可用视频");const my=++ticket;clearChoice();const id=args.key||await rpc("cac\
-he",args);const entry2=await rpc("get",{key:id});const key=safeId(location.origin,entry2.meta.source,entry2.meta.show.id);const timingKey=safeId(key,id,Number.isFinite(v.duration)?
-Math.round(v.duration):0);const data=await chrome.storage.local.get([key,timingKey,...Object.values(scopeKeys(entry2.meta))]);const config=await preferences();if(my!==ticket||v!==primary()||
-url!==v.currentSrc)throw Error("视频或选择已变更，本次装填取消");if(meta&&video===v&&["join","overlay"].includes(args.mode)){raw=mix(raw,entry2.lines,args.mode==="jo\
-in"?args.joinAt??v.currentTime:null);combination.push({key:id,mode:args.mode,...args.mode==="join"?{at:args.joinAt??v.currentTime}:{}});watchedKeys.push(id);meta={...meta,ep:{...meta.
-ep,title:meta.ep.title+" + "+entry2.meta.ep.title}}}else{meta=entry2.meta;raw=entry2.lines;seasonKey=key;mapKey=timingKey;seasonOffset=Number(data[key])||0;const saved=data[mapKey];
-inherited=!saved||Array.isArray(saved)&&!saved.length;map=timeline(saved&&!Array.isArray(saved)?saved:{offset:seasonOffset,cuts:saved||[]});offset=map.offset;history=[];scoped=data;
-undoWord=null;originalSite=pageInfo(document,v);combination=[];watchedKeys=[id];hidden=false}prefs=config;bind(v);stage.hidden=false;lastMove=performance.now();inspect.hidden=true;
-refresh();cancelAnimationFrame(frame);paint();if(args.automatic)flash("已匹配 · "+meta.ep.title);return{n:raw.length}}async function step(inc,key,automatic=false){const my=++ticket,
-v=primary(),url=v?.currentSrc;const current=key?(await rpc("get",{key})).meta:meta;if(!current||current.source==="local")throw Error("请先选择在线节目");const{source,show}=current;
-const items=await rpc("list",{source,show}),ep=neighbor(items,current.ep.id,inc);if(my!==ticket)return;if(!ep)throw Error("找不到相邻正片，请在列表中选择");if(automatic&&
-!matchesPage(pageInfo(document,v),show,ep))return;const result=await load({source,show,ep},v,url);afterPlay({source,show,ep},items).catch(()=>{});return result}async function command(m,v=primary(),url=v?.
+he",args);const entry2=await rpc("get",{key:id});const showKey=entry2.meta.source==="local"&&entry2.meta.resumeSec!=null?["relay",entry2.meta.show.title]:entry2.meta.show.id;const key=safeId(
+location.origin,entry2.meta.source,showKey);const timingKey=safeId(key,id,Number.isFinite(v.duration)?Math.round(v.duration):0);const data=await chrome.storage.local.get([key,timingKey,
+...Object.values(scopeKeys(entry2.meta))]);const config=await preferences();if(my!==ticket||v!==primary()||url!==v.currentSrc)throw Error("视频或选择已变更，本次装填取消");
+if(args.resume===true){const pos=entry2.meta.resumeSec;if(entry2.meta.source!=="local"||args.mode!=="replace"||!Number.isFinite(pos)||pos<=0||!Number.isFinite(v.duration)||pos>=v.duration)
+throw Error("接力进度不在当前视频内，请检查分集或点标题只加载弹幕");v.currentTime=pos}if(meta&&video===v&&["join","overlay"].includes(args.mode)){raw=mix(
+raw,entry2.lines,args.mode==="join"?args.joinAt??v.currentTime:null);combination.push({key:id,mode:args.mode,...args.mode==="join"?{at:args.joinAt??v.currentTime}:{}});watchedKeys.
+push(id);meta={...meta,ep:{...meta.ep,title:meta.ep.title+" + "+entry2.meta.ep.title}}}else{meta=entry2.meta;raw=entry2.lines;seasonKey=key;mapKey=timingKey;seasonOffset=Number(data[key])||
+0;const saved=data[mapKey];inherited=!saved||Array.isArray(saved)&&!saved.length;map=timeline(saved&&!Array.isArray(saved)?saved:{offset:seasonOffset,cuts:saved||[]});offset=map.offset;
+history=[];scoped=data;undoWord=null;originalSite=pageInfo(document,v);combination=[];watchedKeys=[id];hidden=false}prefs=config;bind(v);stage.hidden=false;lastMove=performance.now();
+inspect.hidden=true;refresh();cancelAnimationFrame(frame);paint();if(args.automatic)flash("已匹配 · "+meta.ep.title);return{n:raw.length}}async function step(inc,key,automatic=false){
+const my=++ticket,v=primary(),url=v?.currentSrc;const current=key?(await rpc("get",{key})).meta:meta;if(!current||current.source==="local")throw Error("请先选择在线节目");const{
+source,show}=current;const items=await rpc("list",{source,show}),ep=neighbor(items,current.ep.id,inc);if(my!==ticket)return;if(!ep)throw Error("找不到相邻正片，请在列表中选择");
+if(automatic&&!matchesPage(pageInfo(document,v),show,ep))return;const result=await load({source,show,ep},v,url);afterPlay({source,show,ep},items).catch(()=>{});return result}async function command(m,v=primary(),url=v?.
 currentSrc){if(m.action==="load"||m.action==="select"){if(["overlay","join"].includes(m.mode)&&(!meta||v!==video))throw Error("请先加载第一集弹幕，再叠加或接续");return load(
 m,v,url)}if(m.forKey&&m.forKey!==meta?.key)throw Error("播放内容已切换，请重新打开面板");if(!meta&&["now","near"].includes(m.action))return{};if(m.action==="stop"){stop();
 return true}if(m.action==="step")return step(m.inc,m.key);if(!meta)throw Error("尚未装填弹幕，请先在弹幕库中选择");const t=video.currentTime,at=clockNow(),keys=scopeKeys(
-meta);const stars=scoped[keys.stars]||[];switch(m.action){case"now":return{...meta,title:meta.ep.title,offset,time:t,timeline:map,seasonOffset,hidden,held,stars,combination};case"r\
-estoreMix":{const now=ticket;if(!Array.isArray(m.items)||!m.items.length||m.items.length>20)throw Error("组合最多 20 个额外片段");const base=await rpc("get",{key:meta.key,
-peek:true});let joined=base.lines;let label=base.meta.ep.title;for(const item of m.items){if(!["join","overlay"].includes(item.mode)||typeof item.key!=="string"||item.mode==="join"&&
-(!Number.isFinite(item.at)||item.at<0||item.at>=v.duration))throw Error("请检查片段的类型和拼接时间");const entry2=await rpc("get",{key:item.key,peek:true});joined=mix(
-joined,entry2.lines,item.mode==="join"?item.at:null);label+=" + "+entry2.meta.ep.title}if(now!==ticket||v!==video||v.currentSrc!==src)throw Error("视频已切换");combination=m.items;
-watchedKeys=[base.meta.key,...m.items.map(x=>x.key)];raw=joined;meta={...base.meta,ep:{...base.meta.ep,title:label}};refresh();return true}case"hide":visibility();return true;case"\
-near":{const page=nearLines(clean,at,m.q,m.page,protect());return{...page,key:meta.key,rows:page.rows.map(([s,text2])=>[s,text2,Math.abs(s-at)<.75])}}case"unstar":case"star":{const list=stars.
-filter(x=>x.t!==m.t||x.text!==m.str);if(m.action==="star")list.push({t:m.t,text:m.str});scoped[keys.stars]=list.sort((a,b)=>a.t-b.t);return chrome.storage.local.set({[keys.stars]:scoped[keys.
-stars]})}case"block":case"undoBlock":{const undo=m.action==="undoBlock";if(undo&&!undoWord)throw Error("没有可撤销的屏蔽");const key=undo?undoWord.key:m.scope==="global"?null:
-keys[m.scope||"episode"];const words=key?scoped[key]||[]:prefs.block;if(!undo&&words.includes(m.str))throw Error("已屏蔽");const next=ruleWords(undo?words.filter(t2=>t2!==undoWord.
-str):[...words,m.str]);undoWord=undo?null:{str:m.str,key};if(!key)return update2({block:next});scoped[key]=next;return chrome.storage.local.set({[key]:next})}case"seek":video.currentTime=
-videoTime(map,m.t,t);return true;case"seekVideo":video.currentTime=m.at;return true;default:return adjust(m)}}function choose(x,y,item){inspect.hidden=false;const str=item.text;const apply=fn=>async()=>{
-inspect.hidden=true;await fn();flash("已处理 · "+str.slice(0,16))};inspect.replaceChildren(control("屏蔽",apply(()=>command({action:"block",str}))),control("收藏",apply(()=>command(
-{action:"star",t:item.t,str}))),control("折叠",apply(()=>update2({force:[...prefs.force,str]}))),control("复制",apply(()=>navigator.clipboard.writeText(str))),control("×",()=>inspect.
-hidden=true));inspect.style.left=Math.max(6,Math.min(x-48,width-inspect.offsetWidth-6))+"px";inspect.style.top=Math.max(6,Math.min(y+14,height-inspect.offsetHeight-6))+"px"}function drawGraph(){
-if(video.duration!==savedDuration){savedDuration=video.duration;chart=peaks(clean,video.duration);pins.replaceChildren();for(const p of chart.pins){const pin=control("",()=>{video.
-currentTime=Math.max(0,videoTime(map,p.at,video.currentTime)-4);flash(p.tip)},"pin");pin.style.left=Math.max(2,Math.min(98,p.at/video.duration*100))+"%";pin.title=p.tip;pin.onpointerenter=
-()=>flash(p.tip);pins.append(pin)}}const max=Math.max(1,...chart.bins),step2=width/72;chart.bins.forEach((n,i)=>{pen.fillStyle=i*step2<width*video.currentTime/video.duration?"#7af7\
-cc":"#ffffff7f";pen.fillRect(i*step2,height-22,Math.max(1,step2-2),-Math.sqrt(n/max)*16)})}function launch(at,size2,tracks,speed){while(cursor<lines.length&&lines[cursor][0]<=at){const[
-t,str,c,mode,n]=lines[cursor++];let lane=lanes.findIndex(track=>!track.length||track.at(-1).tail<t);if(lane<0)continue;const label=str+(n>1?"  ×"+n:""),w=Math.ceil(pen.measureText(
-label).width)+18;lanes[lane].push({t,text:str,label,w,c,n,tail:t+(w+18)/speed})}}function renderComments(){const size2=Math.round(prefs.font*(document.fullscreenElement?1.15:1));const speed=Math.
-max(90,width/9)/Math.sqrt(Math.max(1,video.playbackRate));const at=clockNow();const slot=Math.floor(at/4)*4;const freq=(indexAt(lines,slot+4)-indexAt(lines,slot-2))/6;const fraction=Math.
-min(prefs.portion/100,prefs.safe?.82:1,[.33,.72,1,freq>=18?.42:freq>=8?.58:.8][prefs.density]);const tracks=Math.max(1,Math.floor((height-10)*fraction/(size2+11)));pen.font="600 "+
-size2+"px system-ui,sans-serif";pen.textBaseline="middle";if(at<prior||at-prior>1||tracks!==lanes.length||lastSize!==size2){lanes=Array.from({length:tracks},()=>[]);cursor=indexAt(
-lines,at-width/speed-2)}lastSize=size2;prior=at;launch(at,size2,tracks,speed);hit=[];const alpha=prefs.opacity/100*(prefs.pauseFade&&video.paused?.34:1);const space=Math.max(0,height*
-(prefs.safe?.82:1)-tracks*(size2+11));const origin=prefs.area==="center"?space/2:prefs.area==="bottom"?space:0;lanes.forEach((track,i)=>{const y=origin+8+i*(size2+11);while(track.length&&
-(at-track[0].t)*speed>width+track[0].w)track.shift();for(const item of track){const x=width-(at-item.t)*speed;pen.globalAlpha=alpha*(prefs.avoidMouse&&Math.abs(pointer.y-y)<55&&pointer.
-x>x-33&&pointer.x<x+item.w+33?.16:1);hit.push({...item,x,y,h:size2+6});if(item.n>1){pen.fillStyle="#062f31e6";pen.beginPath();pen.roundRect(x,y,item.w,size2+6,18);pen.fill();pen.fillStyle=
-"#9affd5"}else{pen.strokeStyle="#000c";pen.lineWidth=3;pen.lineJoin="round";pen.strokeText(item.label,x+9,y+size2/2+3);pen.fillStyle="#"+item.c.toString(16).padStart(6,"0")}pen.fillText(
-item.label,x+9,y+size2/2+3)}});pen.globalAlpha=1}function paint(){if(!meta)return;frame=requestAnimationFrame(paint);const rect=video.getBoundingClientRect();if(!video.isConnected||
-video.currentSrc!==src){stage.hidden=true;return}const w=Math.floor(rect.width),h=Math.floor(rect.height);stage.hidden=!w||!h;if(stage.hidden)return;const dpr=Math.min(2,devicePixelRatio);
-if(w!==width||h!==height){width=w;height=h;canvas.width=w*dpr;canvas.height=h*dpr;stage.style.width=w+"px";stage.style.height=h+"px";prior=-100;pen.setTransform(dpr,0,0,dpr,0,0)}stage.
-style.transform="translate("+rect.left+"px,"+rect.top+"px)";const active=performance.now()-lastMove<3300||video.paused;dock.hidden=held||!active;pins.hidden=!active;pen.clearRect(0,
-0,width,height);if(hidden||held){pins.hidden=true;hit=[];canvas.style.pointerEvents="none";return}renderComments();if(active&&!protect())drawGraph();else pins.hidden=true}const over=e=>{
-const b=canvas.getBoundingClientRect();return hit.find(a=>e.clientX-b.x>=a.x&&e.clientX-b.x<a.x+a.w&&e.clientY-b.y>=a.y&&e.clientY-b.y<a.y+a.h)};window.addEventListener("pointermov\
-e",e=>{lastMove=performance.now();if(meta&&prefs.avoidMouse){const b=canvas.getBoundingClientRect();pointer={x:e.clientX-b.x,y:e.clientY-b.y}}canvas.style.pointerEvents=meta&&(video.
-paused||alt)&&over(e)?"auto":"none";canvas.style.cursor="pointer"},true);canvas.onclick=e=>{const a=over(e),b=canvas.getBoundingClientRect();if(a&&(video.paused||alt)){e.stopPropagation();
-choose(e.clientX-b.x,e.clientY-b.y,a)}};window.addEventListener("keydown",e=>{if(e.key==="Escape")hide();if(e.key==="Alt")alt=true});window.addEventListener("keyup",e=>{if(e.key===
-"Alt"){alt=false;canvas.style.pointerEvents="none"}});window.addEventListener("blur",()=>alt=false);document.addEventListener("fullscreenchange",()=>{const fs=document.fullscreenElement;
-if(fs?.tagName!=="VIDEO")(fs||document.documentElement).append(host)});let pending=false,choice,choiceTimer;function clearChoice(){choice?.remove();clearTimeout(choiceTimer)}function promptChange(text2,v){
-clearChoice();choice=element("div","dock recovery");choice.append(element("span","",text2),control("继续原集",()=>{if(v!==primary())return;bind(v);prior=-100;clearChoice()}),control(
-"重新选集",()=>{stop();hide();toggle2()}),control("×",stop));root.append(choice);choiceTimer=setTimeout(stop,2e4)}async function changeVideo(){if(!meta||pending)return;const v=primary();
-if(!v?.currentSrc||v===video&&src===v.currentSrc)return;const next=v.currentSrc,old=meta,my=ticket;const current=()=>my===ticket&&v===primary()&&v.currentSrc===next;pending=true;try{
-for(const ms of[850,1250,1900]){await new Promise(r=>setTimeout(r,ms));if(!current())return;const info=pageInfo(document,v);const sameDuration=info.duration&&originalSite.duration&&
-Math.abs(info.duration-originalSite.duration)<4;if(sameDuration&&info.title===originalSite.title&&info.episode===originalSite.episode&&info.name===originalSite.name&&info.date===originalSite.
-date||matchesPage(info,old.show,old.ep)&&(!old.ep.duration||sameDuration)){bind(v);prior=-100;clearChoice();return}if(info.confident&&info.episode!==originalSite.episode&&v.readyState>
-0)break}if(!current())return;if(prefs.auto&&old.source!=="local"){const items=await rpc("list",{source:old.source,show:old.show});const info=pageInfo(document,v);const page=adjustedPage(
-info,matchFollow(await follows(),info));const ep=neighbor(items,old.ep.id);if(!current())return;if(ep&&matchesPage(page,old.show,ep)&&(!page.date||!ep.date||page.date===ep.date)){await load(
-{source:old.source,show:old.show,ep,automatic:true},v,next);afterPlay({...old,ep},items).catch(()=>{});return}}promptChange("画面已切换，确认弹幕",v)}catch(e){if(meta===old&&
-v===primary()&&v.currentSrc===next)promptChange("续集失败 · "+e.message.slice(0,42),v)}finally{pending=false}}setInterval(()=>{if(!choice?.isConnected)changeVideo()},550);return{
-command,panelOpen:()=>!!panel,key:safe(k=>{if(k==="k")return toggle2();if(!meta)return;lastMove=performance.now();if(k==="release"||k==="c"){held=k==="c";if(held){inspect.hidden=true;
-hint.hidden=true}return}if(k==="h")return visibility();if(k==="d")return density();if(k==="["||k==="]")return shift(k==="["?-.5:.5);return step(k===","?-1:1)})}}var player;var launcher;var button2;var manual=0;var app=()=>player??=attach();var primary2=()=>[...document.querySelectorAll("video")].sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*
-a.clientHeight)[0];function toggle(){manual++;app().key("k")}try{if(typeof GM_registerMenuCommand==="function"){GM_registerMenuCommand("弹幕嫁接 · 打开或收起",toggle);GM_registerMenuCommand(
-"弹幕嫁接 · 显示或隐藏弹幕",()=>player?.key("h"))}}catch(error){console.warn("弹幕嫁接菜单不可用",error)}function update(){const video=primary2();const watch=/^(www\.)?showkan\.com$/.
-test(location.hostname)&&location.pathname.startsWith("/watch/");if(!video&&!launcher&&!watch)return;if(!launcher){launcher=document.createElement("div");const shadow=launcher.attachShadow(
-{mode:"closed"});button2=document.createElement("button");button2.textContent="弹";button2.ariaLabel="打开弹幕嫁接";button2.style.cssText="all:initial;display:grid;place-ite\
-ms:center;width:44px;height:44px;border-radius:50%;background:linear-gradient(140deg,#867aff,#5037cf);color:white;font:600 17px system-ui;box-shadow:0 3px 18px #36236d50;touch-acti\
-on:manipulation;cursor:pointer";button2.onclick=e=>{if(e.isTrusted)toggle()};shadow.append(button2);launcher.style.cssText="all:initial;position:fixed;z-index:2147483645;right:max(\
-10px,env(safe-area-inset-right));bottom:max(18%,env(safe-area-inset-bottom));"}const fs=document.fullscreenElement;const parent=fs&&fs.tagName!=="VIDEO"?fs:document.documentElement;
-if(launcher.parentNode!==parent)parent.append(launcher);const visible=watch||video&&video.clientWidth>=140&&video.clientHeight>=78;launcher.style.setProperty("display",visible&&!player?.
-panelOpen()?"block":"none","important")}document.addEventListener("fullscreenchange",update);update();setInterval(update,1200);var attempted=new WeakMap;async function follow(video){
-if(!video||player||manual||video.paused||video!==primary2())return;const src=video.currentSrc;if(!src||attempted.get(video)===src)return;attempted.set(video,src);const current=()=>!manual&&
-video===primary2()&&!video.paused&&video.currentSrc===src;const items=await follows();if(items.some(x=>x.auto)&&current())await startFollow(video,app,items,current)}var schedule=video=>setTimeout(
-()=>follow(video).catch(()=>{}),550);document.addEventListener("playing",e=>{if(e.target instanceof HTMLVideoElement){update();schedule(e.target)}},true);schedule(primary2());})();
+meta);const stars=scoped[keys.stars]||[];switch(m.action){case"handoff":case"recap":{if(video!==v||!video.isConnected||video.currentSrc!==src)throw Error("视频已切换，请重新打开面板");
+if(m.action==="handoff")return makeHandoff(meta,clean,map,t);const end=Number.isFinite(m.end)?Math.max(0,Math.min(m.end,t)):t;return{...recapLines(clean,map,end,m.page),key:meta.key}}case"\
+now":return{...meta,title:meta.ep.title,offset,time:t,timeline:map,seasonOffset,hidden,held,stars,combination};case"restoreMix":{const now=ticket;if(!Array.isArray(m.items)||!m.items.
+length||m.items.length>20)throw Error("组合最多 20 个额外片段");const base=await rpc("get",{key:meta.key,peek:true});let joined=base.lines;let label=base.meta.ep.title;for(const item of m.
+items){if(!["join","overlay"].includes(item.mode)||typeof item.key!=="string"||item.mode==="join"&&(!Number.isFinite(item.at)||item.at<0||item.at>=v.duration))throw Error("请检查片段的类型\
+和拼接时间");const entry2=await rpc("get",{key:item.key,peek:true});joined=mix(joined,entry2.lines,item.mode==="join"?item.at:null);label+=" + "+entry2.meta.ep.title}if(now!==
+ticket||v!==video||v.currentSrc!==src)throw Error("视频已切换");combination=m.items;watchedKeys=[base.meta.key,...m.items.map(x=>x.key)];raw=joined;meta={...base.meta,ep:{...base.
+meta.ep,title:label}};refresh();return true}case"hide":visibility();return true;case"near":{const page=nearLines(clean,at,m.q,m.page,protect());return{...page,key:meta.key,rows:page.
+rows.map(([s,text2])=>[s,text2,Math.abs(s-at)<.75])}}case"unstar":case"star":{const list=stars.filter(x=>x.t!==m.t||x.text!==m.str);if(m.action==="star")list.push({t:m.t,text:m.str});
+scoped[keys.stars]=list.sort((a,b)=>a.t-b.t);return chrome.storage.local.set({[keys.stars]:scoped[keys.stars]})}case"block":case"undoBlock":{const undo=m.action==="undoBlock";if(undo&&
+!undoWord)throw Error("没有可撤销的屏蔽");const key=undo?undoWord.key:m.scope==="global"?null:keys[m.scope||"episode"];const words=key?scoped[key]||[]:prefs.block;if(!undo&&
+words.includes(m.str))throw Error("已屏蔽");const next=ruleWords(undo?words.filter(t2=>t2!==undoWord.str):[...words,m.str]);undoWord=undo?null:{str:m.str,key};if(!key)return update2(
+{block:next});scoped[key]=next;return chrome.storage.local.set({[key]:next})}case"seek":video.currentTime=videoTime(map,m.t,t);return true;case"seekVideo":video.currentTime=m.at;return true;default:
+return adjust(m)}}function choose(x,y,item){inspect.hidden=false;const str=item.text;const apply=fn=>async()=>{inspect.hidden=true;await fn();flash("已处理 · "+str.slice(0,16))};
+inspect.replaceChildren(control("屏蔽",apply(()=>command({action:"block",str}))),control("收藏",apply(()=>command({action:"star",t:item.t,str}))),control("折叠",apply(()=>update2(
+{force:[...prefs.force,str]}))),control("复制",apply(()=>navigator.clipboard.writeText(str))),control("×",()=>inspect.hidden=true));inspect.style.left=Math.max(6,Math.min(x-48,width-
+inspect.offsetWidth-6))+"px";inspect.style.top=Math.max(6,Math.min(y+14,height-inspect.offsetHeight-6))+"px"}function drawGraph(){if(video.duration!==savedDuration){savedDuration=video.
+duration;chart=peaks(clean,video.duration);pins.replaceChildren();for(const p of chart.pins){const pin=control("",()=>{video.currentTime=Math.max(0,videoTime(map,p.at,video.currentTime)-
+4);flash(p.tip)},"pin");pin.style.left=Math.max(2,Math.min(98,p.at/video.duration*100))+"%";pin.title=p.tip;pin.onpointerenter=()=>flash(p.tip);pins.append(pin)}}const max=Math.max(
+1,...chart.bins),step2=width/72;chart.bins.forEach((n,i)=>{pen.fillStyle=i*step2<width*video.currentTime/video.duration?"#7af7cc":"#ffffff7f";pen.fillRect(i*step2,height-22,Math.max(
+1,step2-2),-Math.sqrt(n/max)*16)})}function launch(at,size2,tracks,speed){while(cursor<lines.length&&lines[cursor][0]<=at){const[t,str,c,mode,n]=lines[cursor++];let lane=lanes.findIndex(
+track=>!track.length||track.at(-1).tail<t);if(lane<0)continue;const label=str+(n>1?"  ×"+n:""),w=Math.ceil(pen.measureText(label).width)+18;lanes[lane].push({t,text:str,label,w,c,
+n,tail:t+(w+18)/speed})}}function renderComments(){const size2=Math.round(prefs.font*(document.fullscreenElement?1.15:1));const speed=Math.max(90,width/9)/Math.sqrt(Math.max(1,video.
+playbackRate));const at=clockNow();const slot=Math.floor(at/4)*4;const freq=(indexAt(lines,slot+4)-indexAt(lines,slot-2))/6;const fraction=Math.min(prefs.portion/100,prefs.safe?.82:
+1,[.33,.72,1,freq>=18?.42:freq>=8?.58:.8][prefs.density]);const tracks=Math.max(1,Math.floor((height-10)*fraction/(size2+11)));pen.font="600 "+size2+"px system-ui,sans-serif";pen.textBaseline=
+"middle";if(at<prior||at-prior>1||tracks!==lanes.length||lastSize!==size2){lanes=Array.from({length:tracks},()=>[]);cursor=indexAt(lines,at-width/speed-2)}lastSize=size2;prior=at;launch(
+at,size2,tracks,speed);hit=[];const alpha=prefs.opacity/100*(prefs.pauseFade&&video.paused?.34:1);const space=Math.max(0,height*(prefs.safe?.82:1)-tracks*(size2+11));const origin=prefs.
+area==="center"?space/2:prefs.area==="bottom"?space:0;lanes.forEach((track,i)=>{const y=origin+8+i*(size2+11);while(track.length&&(at-track[0].t)*speed>width+track[0].w)track.shift();
+for(const item of track){const x=width-(at-item.t)*speed;pen.globalAlpha=alpha*(prefs.avoidMouse&&Math.abs(pointer.y-y)<55&&pointer.x>x-33&&pointer.x<x+item.w+33?.16:1);hit.push({...item,
+x,y,h:size2+6});if(item.n>1){pen.fillStyle="#062f31e6";pen.beginPath();pen.roundRect(x,y,item.w,size2+6,18);pen.fill();pen.fillStyle="#9affd5"}else{pen.strokeStyle="#000c";pen.lineWidth=
+3;pen.lineJoin="round";pen.strokeText(item.label,x+9,y+size2/2+3);pen.fillStyle="#"+item.c.toString(16).padStart(6,"0")}pen.fillText(item.label,x+9,y+size2/2+3)}});pen.globalAlpha=
+1}function paint(){if(!meta)return;frame=requestAnimationFrame(paint);const rect=video.getBoundingClientRect();if(!video.isConnected||video.currentSrc!==src){stage.hidden=true;return}
+const w=Math.floor(rect.width),h=Math.floor(rect.height);stage.hidden=!w||!h;if(stage.hidden)return;const dpr=Math.min(2,devicePixelRatio);if(w!==width||h!==height){width=w;height=
+h;canvas.width=w*dpr;canvas.height=h*dpr;stage.style.width=w+"px";stage.style.height=h+"px";prior=-100;pen.setTransform(dpr,0,0,dpr,0,0)}stage.style.transform="translate("+rect.left+
+"px,"+rect.top+"px)";const active=performance.now()-lastMove<3300||video.paused;dock.hidden=held||!active;pins.hidden=!active;pen.clearRect(0,0,width,height);if(hidden||held){pins.
+hidden=true;hit=[];canvas.style.pointerEvents="none";return}renderComments();if(active&&!protect())drawGraph();else pins.hidden=true}const over=e=>{const b=canvas.getBoundingClientRect();
+return hit.find(a=>e.clientX-b.x>=a.x&&e.clientX-b.x<a.x+a.w&&e.clientY-b.y>=a.y&&e.clientY-b.y<a.y+a.h)};window.addEventListener("pointermove",e=>{lastMove=performance.now();if(meta&&
+prefs.avoidMouse){const b=canvas.getBoundingClientRect();pointer={x:e.clientX-b.x,y:e.clientY-b.y}}canvas.style.pointerEvents=meta&&(video.paused||alt)&&over(e)?"auto":"none";canvas.
+style.cursor="pointer"},true);canvas.onclick=e=>{const a=over(e),b=canvas.getBoundingClientRect();if(a&&(video.paused||alt)){e.stopPropagation();choose(e.clientX-b.x,e.clientY-b.y,
+a)}};window.addEventListener("keydown",e=>{if(e.key==="Escape")hide();if(e.key==="Alt")alt=true});window.addEventListener("keyup",e=>{if(e.key==="Alt"){alt=false;canvas.style.pointerEvents=
+"none"}});window.addEventListener("blur",()=>alt=false);document.addEventListener("fullscreenchange",()=>{const fs=document.fullscreenElement;if(fs?.tagName!=="VIDEO")(fs||document.
+documentElement).append(host)});let pending=false,choice,choiceTimer;function clearChoice(){choice?.remove();clearTimeout(choiceTimer)}function promptChange(text2,v){clearChoice();
+choice=element("div","dock recovery");choice.append(element("span","",text2),control("继续原集",()=>{if(v!==primary())return;bind(v);prior=-100;clearChoice()}),control("重新选集",
+()=>{stop();hide();toggle2()}),control("×",stop));root.append(choice);choiceTimer=setTimeout(stop,2e4)}async function changeVideo(){if(!meta||pending)return;const v=primary();if(!v?.
+currentSrc||v===video&&src===v.currentSrc)return;const next=v.currentSrc,old=meta,my=ticket;const current=()=>my===ticket&&v===primary()&&v.currentSrc===next;pending=true;try{for(const ms of[
+850,1250,1900]){await new Promise(r=>setTimeout(r,ms));if(!current())return;const info=pageInfo(document,v);const sameDuration=info.duration&&originalSite.duration&&Math.abs(info.duration-
+originalSite.duration)<4;if(sameDuration&&info.title===originalSite.title&&info.episode===originalSite.episode&&info.name===originalSite.name&&info.date===originalSite.date||matchesPage(
+info,old.show,old.ep)&&(!old.ep.duration||sameDuration)){bind(v);prior=-100;clearChoice();return}if(info.confident&&info.episode!==originalSite.episode&&v.readyState>0)break}if(!current())
+return;if(prefs.auto&&old.source!=="local"){const items=await rpc("list",{source:old.source,show:old.show});const info=pageInfo(document,v);const page=adjustedPage(info,matchFollow(
+await follows(),info));const ep=neighbor(items,old.ep.id);if(!current())return;if(ep&&matchesPage(page,old.show,ep)&&(!page.date||!ep.date||page.date===ep.date)){await load({source:old.
+source,show:old.show,ep,automatic:true},v,next);afterPlay({...old,ep},items).catch(()=>{});return}}promptChange("画面已切换，确认弹幕",v)}catch(e){if(meta===old&&v===primary()&&
+v.currentSrc===next)promptChange("续集失败 · "+e.message.slice(0,42),v)}finally{pending=false}}setInterval(()=>{if(!choice?.isConnected)changeVideo()},550);return{command,panelOpen:()=>!!panel,
+key:safe(k=>{if(k==="k")return toggle2();if(!meta)return;lastMove=performance.now();if(k==="release"||k==="c"){held=k==="c";if(held){inspect.hidden=true;hint.hidden=true}return}if(k===
+"h")return visibility();if(k==="d")return density();if(k==="["||k==="]")return shift(k==="["?-.5:.5);return step(k===","?-1:1)})}}var player;var launcher;var manual=0;var app=()=>player??=attach();var primary2=()=>[...document.querySelectorAll("video")].sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.
+clientHeight)[0];function toggle(){manual++;app().key("k")}try{if(typeof GM_registerMenuCommand==="function"){GM_registerMenuCommand("弹幕嫁接 · 打开或收起",toggle);GM_registerMenuCommand(
+"弹幕嫁接 · 显示或隐藏弹幕",()=>player?.key("h"));GM_registerMenuCommand("弹幕嫁接 · 悬浮球手势",()=>launcher?.help())}}catch(error){console.warn("弹幕嫁接菜单不可用",
+error)}function makeLauncher(){const host=document.createElement("div");const root=host.attachShadow({mode:"closed"});const button2=document.createElement("button");const label=document.
+createElement("span");const css=document.createElement("style");const guide="拖动贴边 · 双击显隐 · 按住清屏";const clamp=(n,lo,hi)=>Math.max(lo,Math.min(n,hi));const key="\
+launcher:position";let saved,taught;try{saved=GM_getValue(key);taught=GM_getValue("launcher:guided")}catch{}let left=saved?.left===true;let ratio=Number.isFinite(saved?.ratio)?clamp(
+saved.ratio,0,1):null;let gesture,idle,clearLabel,pendingTap,visible;host.style.cssText="all:initial;position:fixed!important;z-index:2147483645!important;width:44px;height:44px;po\
+inter-events:none";css.textContent=`
+    button { all:initial; display:grid; place-items:center; box-sizing:border-box; width:44px; height:44px;
+      background:linear-gradient(140deg,#958bff,#543bd0 84%); color:white; border:1px solid #ffffff66;
+      border-radius:50%; font:650 17px system-ui; box-shadow:0 4px 16px #24146152,inset 0 1px 2px #ffffff5e;
+      cursor:pointer; touch-action:none; pointer-events:auto; user-select:none; -webkit-tap-highlight-color:transparent;
+      transition:opacity .24s,transform .24s }
+    button.idle:not(:focus-visible) { opacity:.45 }
+    button:focus-visible { outline:3px solid #9af3e0; outline-offset:2px }
+    button:active { transform:scale(.94) }
+    button.held { background:#22695e }
+    span { position:absolute; top:50%; transform:translateY(-50%); right:52px;
+      font:600 12px/1.45 system-ui; color:white; white-space:nowrap; border-radius:16px;
+      background:#201e39f2; padding:8px 12px; box-shadow:0 4px 16px #221d5340 }
+    span:empty { display:none }
+    span.left { left:52px; right:auto }
+    @media(prefers-reduced-motion:reduce) { button { transition:none } }
+  `;button2.textContent="弹";button2.ariaLabel="打开弹幕嫁接";button2.setAttribute("aria-description",guide);label.setAttribute("role","status");root.append(css,button2,label);
+function wake(){clearTimeout(idle);button2.classList.remove("idle");idle=setTimeout(()=>{if(!gesture)button2.classList.add("idle")},3200)}function tip(text2,duration=1650){clearTimeout(
+clearLabel);label.textContent=text2;if(duration)clearLabel=setTimeout(()=>label.textContent="",duration)}function help(){wake();tip(guide,4400)}function bounds(){const{x,y,width,height}=viewportRect();
+const floor=width>height?68:16;return{x:x+10,y:y+12,dx:Math.max(0,width-64),dy:Math.max(0,height-56-floor)}}function place(x,y){host.style.left=`clamp(env(safe-area-inset-left),${x}\
+px,calc(100% - 44px - env(safe-area-inset-right)))`;host.style.top=`clamp(env(safe-area-inset-top),${y}px,calc(100% - 44px - env(safe-area-inset-bottom)))`}function snap(){if(gesture||
+!visible)return;const b=bounds();const x=b.x+(left?0:b.dx);let y=b.y+b.dy*(ratio??.79);const r=ratio==null&&primary2()?.getBoundingClientRect();if(r&&y+44>r.top&&y<r.bottom&&x+44>r.
+left&&x<r.right){if(r.bottom+12<=b.y+b.dy)y=r.bottom+12;else if(r.top-56>=b.y)y=r.top-56}label.classList.toggle("left",left);place(x,y)}function cancelTap(){clearTimeout(pendingTap);
+pendingTap=void 0}function cancel2(){cancelTap();clearTimeout(gesture?.timer);if(gesture?.clearing)player?.key("release");gesture=null;button2.classList.remove("held");tip("");snap()}
+button2.oncontextmenu=e=>e.preventDefault();button2.onpointerdown=e=>{if(!e.isTrusted||!e.isPrimary||e.button||gesture)return;e.stopPropagation();button2.setPointerCapture(e.pointerId);
+const g=gesture={id:e.pointerId,x:e.clientX,y:e.clientY,pair:!!pendingTap,originX:host.offsetLeft,originY:host.offsetTop};cancelTap();wake();tip("");g.timer=setTimeout(async()=>{const state=await player?.
+command({action:"now"});if(gesture!==g||g.drag)return;g.held=true;if(!state?.key)return help();if(state.hidden)return tip("弹幕已隐藏 · 双击恢复");g.clearing=true;player.
+key("c");button2.classList.add("held");tip("松开恢复",0)},420)};button2.onpointermove=e=>{if(!e.isTrusted||gesture?.id!==e.pointerId||gesture.held)return;const g=gesture,dx=e.clientX-
+g.x,dy=e.clientY-g.y;if(!g.drag&&Math.hypot(dx,dy)<9)return;clearTimeout(g.timer);g.drag=true;const b=bounds();place(clamp(g.originX+dx,b.x,b.x+b.dx),clamp(g.originY+dy,b.y,b.y+b.dy))};
+button2.onpointerup=async e=>{if(!e.isTrusted||gesture?.id!==e.pointerId)return;e.stopPropagation();const g=gesture;if(g.drag){const b=bounds();left=host.offsetLeft<b.x+b.dx/2;ratio=
+clamp((host.offsetTop-b.y)/(b.dy||1),0,1);try{GM_setValue(key,{left,ratio})}catch{}}cancel2();wake();if(g.drag||g.held)return;const state=await player?.command({action:"now"});if(!state?.
+key)return toggle();if(g.pair){player.key("h");tip(state.hidden?"已显示弹幕":"弹幕已隐藏 · 双击恢复");return}pendingTap=setTimeout(()=>{pendingTap=void 0;toggle()},285)};
+button2.onclick=e=>{e.stopPropagation();if(e.isTrusted&&!e.detail&&!e.pointerType){cancelTap();toggle()}};button2.onpointercancel=button2.onlostpointercapture=e=>{if(e.isTrusted&&gesture?.
+id===e.pointerId)cancel2()};window.addEventListener("blur",cancel2);document.addEventListener("visibilitychange",()=>{if(document.hidden)cancel2()});window.visualViewport?.addEventListener(
+"scroll",snap);window.visualViewport?.addEventListener("resize",snap);window.addEventListener("resize",snap);function show(parent,next){if(host.parentNode!==parent){cancel2();parent.
+append(host);snap()}if(visible===next)return;visible=next;host.style.setProperty("display",next?"block":"none","important");if(!next)return cancel2();snap();wake();if(player&&!taught)
+player.command({action:"now"}).then(state=>{if(!visible||!state.key)return;taught=true;help();try{GM_setValue("launcher:guided",true)}catch{}})}return{show,help}}function update(){
+const video=primary2();const watch=/^(www\.)?showkan\.com$/.test(location.hostname)&&location.pathname.startsWith("/watch/");const fs=document.fullscreenElement;const parent=fs&&fs.
+tagName!=="VIDEO"?fs:document.documentElement;const rect=video?.getBoundingClientRect();const eligible=watch||!!(rect&&rect.width>=140&&rect.height>=78&&rect.bottom>0&&rect.top<innerHeight&&
+rect.right>0&&rect.left<innerWidth&&getComputedStyle(video).visibility==="visible");if(!eligible&&!launcher)return;launcher??=makeLauncher();const typing=document.activeElement?.matches(
+"input,textarea,select")||document.activeElement?.isContentEditable;launcher.show(parent,eligible&&!typing&&!player?.panelOpen())}onSheetChange(update);document.addEventListener("f\
+ullscreenchange",update);update();setInterval(update,1200);var attempted=new WeakMap;async function follow(video){if(!video||player||manual||video.paused||video!==primary2())return;
+const src=video.currentSrc;if(!src||attempted.get(video)===src)return;attempted.set(video,src);const current=()=>!manual&&video===primary2()&&!video.paused&&video.currentSrc===src;
+const items=await follows();if(items.some(x=>x.auto)&&current())await startFollow(video,app,items,current)}var schedule=video=>setTimeout(()=>follow(video).catch(()=>{}),550);document.
+addEventListener("playing",e=>{if(e.target instanceof HTMLVideoElement){update();schedule(e.target)}},true);schedule(primary2());})();

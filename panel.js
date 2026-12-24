@@ -151,9 +151,9 @@ export function createPanel({ send, status, popup, close }) {
         notice(e.message);
       }
     };
-  const use = guard(async (key, mode = "replace") => {
+  const use = guard(async (key, mode = "replace", resume = false) => {
     notice("正在装填…");
-    const result = await send({ action: "load", key, mode });
+    const result = await send({ action: "load", key, mode, resume });
     notice("已装填 " + count(result.n) + " 条弹幕");
     if (!popup) setTimeout(close, 600);
   });

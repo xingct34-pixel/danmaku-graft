@@ -59,6 +59,15 @@
   font-size: 20px;
   padding: 3px;
 }
+.archive .archive-resume {
+  margin: 0 0 9px 6px;
+  gap: 10px;
+}
+.archive-resume .chosen {
+  border-radius: 18px;
+  padding-inline: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .archive-undo {
   background: var(--soft);
   padding: 5px 10px;

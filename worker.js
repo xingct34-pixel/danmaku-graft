@@ -39,7 +39,15 @@ async function save(info, lines) {
     lookup.onsuccess = () => {
       const old = lookup.result;
       // A refresh that finishes after a removal must not restore the entry.
-      if (old?.trashUntil || (old && info.source === "local")) {
+      if (old?.trashUntil) {
+        done(old);
+        return;
+      }
+      if (old && info.source === "local") {
+        if (info.resumeSec != null && info.resumeSec !== old.resumeSec) {
+          old.resumeSec = info.resumeSec;
+          meta.put(old, info.key);
+        }
         done(old);
         return;
       }
@@ -166,6 +174,7 @@ async function run({
   ep,
   key,
   rows,
+  resumeSec,
   refresh,
   keys,
   watched,
@@ -191,7 +200,7 @@ async function run({
   }
   if (op === "delete") return archive("archiveRemove", { keys: [key], includeFiles: true });
   if (op === "import")
-    return save({ source: "local", show, ep, key, watched, favorite }, ordered(rows));
+    return save({ source: "local", show, ep, key, watched, favorite, resumeSec }, ordered(rows));
   if (op === "progress") {
     if (key) return waiting.get(key) || progress(key);
     return [...progress().filter((x) => !waiting.has(x.key)), ...waiting.values()];

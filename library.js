@@ -1,4 +1,4 @@
-import { rpc, sources, decodeFile, normalized } from "./core.js";
+import { rpc, sources, decodeFile, normalized, clock } from "./core.js";
 
 const MB = 1024 * 1024,
   DAY = 86400000;
@@ -67,6 +67,8 @@ export function readImport(name, raw) {
       show: typeof item.show === "string" ? item.show.slice(0, 120) : "本地导入",
       favorite: item.favorite === true,
       watched: item.watched === true,
+      ...(Number.isFinite(item.resumeSec) && item.resumeSec >= 0 && item.resumeSec <= 360000
+        ? { resumeSec: item.resumeSec } : {}),
       rows,
     };
   });
@@ -83,6 +85,7 @@ async function importEntry(entry, raw) {
     ep: { id: key, title: entry.title },
     watched: entry.watched,
     favorite: entry.favorite,
+    resumeSec: entry.resumeSec,
     rows: entry.rows,
   });
 }
@@ -100,6 +103,7 @@ async function exportBackup(items, progress) {
         show: meta.show.title,
         favorite: !!meta.favorite,
         watched: !!meta.watched,
+        resumeSec: meta.resumeSec,
         rows: lines,
       }),
     ]);
@@ -278,8 +282,13 @@ export async function renderLibrary({
           for (const entry of entries) {
             await importEntry(
               entry,
-              entries.length === 1 && entry.title === f.name ? text : undefined,
+              entries.length === 1 && entry.title === f.name && entry.resumeSec == null ? text : undefined,
             );
+            if (entry.resumeSec != null) {
+              const id = JSON.stringify(["local", entry.show]);
+              closed.delete(id);
+              expanded.add(id);
+            }
             imported++;
           }
         } catch (e) {
@@ -458,6 +467,7 @@ export async function renderLibrary({
           const details = [
             item.favorite ? "已收藏" : "",
             item.watched ? "已看完" : "",
+            item.resumeSec > 0 && !status?.video ? "接力 " + clock(item.resumeSec) : "",
             count(item.count) + " 条",
             new Date(item.created).toLocaleDateString("zh-CN"),
           ]
@@ -516,6 +526,14 @@ export async function renderLibrary({
             entry.append(star, more);
           }
           card.append(entry);
+          if (!manage && item.resumeSec > 0 && status?.video) {
+            const resume = action("从 " + clock(item.resumeSec) + " 继续",
+              () => use(key, "replace", true), "chosen");
+            resume.title = "加载弹幕并跳到接力进度，点上方标题可只加载弹幕";
+            const bar = line(resume, el("small", "", "点标题仅加载弹幕"));
+            bar.classList.add("archive-resume");
+            card.append(bar);
+          }
           if (!manage && mode === key) {
             const menu = line();
             if (status?.video && item.source !== "local")

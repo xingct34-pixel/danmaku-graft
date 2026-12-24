@@ -159,10 +159,63 @@ export function nearLines(list, at, query, page = 0, noSpoilers = false) {
   start = Math.max(0, start - (noSpoilers ? 20 : 2));
   return { rows: list.slice(start, Math.min(end, start + 20)), total: end, start };
 }
+// A cut can skip a range or replay it. Walk the video segments in order and
+// binary search their source ranges, keeping the original timestamp for stars.
+function* mappedLines(list, map, from, until) {
+  let count = 0;
+  for (let i = -1; i < map.cuts.length; i++) {
+    const seg = map.cuts[i];
+    const start = Math.max(from, seg?.at ?? 0);
+    const end = Math.min(until, map.cuts[i + 1]?.at ?? Infinity);
+    if (start >= end) continue;
+    const delay = seg?.delay ?? map.offset;
+    const stop = indexAt(list, map.rate * end - delay);
+    for (let j = indexAt(list, map.rate * start - delay); j < stop; j++) {
+      if (++count > 150000) throw Error("超过 15 万条，请减少叠加的分集或增加屏蔽规则");
+      yield [Math.max(0, (list[j][0] + delay) / map.rate), list[j]];
+    }
+  }
+}
+
+export function recapLines(list, map, end, page = 0) {
+  const start = Math.max(0, end - 30);
+  const matches = [];
+  for (const [at, [s, text]] of mappedLines(list, map, start, end + 0.000001)) {
+    if (at <= end) matches.push([s, text, false, at]);
+  }
+  const total = matches.length;
+  const last = Math.max(0, Math.ceil(total / 20) - 1);
+  const current = Math.min(last, Math.max(0, Math.trunc(page) || 0));
+  const to = total - current * 20;
+  return { rows: matches.slice(Math.max(0, to - 20), to), start, end, total, current, last };
+}
+
+export function makeHandoff(meta, list, map, time) {
+  if (!Number.isFinite(time) || time < 0 || time > 360000) throw Error("当前进度无法接力");
+  let chars = 0;
+  const rows = [];
+  for (const [at, [, text, rgb, mode]] of mappedLines(list, map, 0, Infinity)) {
+    if ((chars += text.length) > 5000000) throw Error("超过 500 万字，请减少叠加的分集");
+    if (at > 360000) throw Error("弹幕时间超过 100 小时，请检查校准");
+    rows.push([Math.round(at * 1000) / 1000, text, rgb, mode]);
+  }
+  if (!rows.length) throw Error("当前没有可导出的弹幕，请检查屏蔽和时间轴");
+  const entry = {
+    show: String(meta.show.title || "本地导入").slice(0, 120),
+    title: String(meta.ep.title || "接力").slice(0, 180),
+    resumeSec: Math.floor(time * 1000) / 1000,
+    rows,
+  };
+  const json = JSON.stringify({ format: "danmaku-graft/1", entries: [entry] });
+  if (new TextEncoder().encode(json).length > 16 * 1024 * 1024)
+    throw Error("接力包超过安卓端 16 MB 上限，请减少叠加的分集");
+  return { json, count: rows.length, time: entry.resumeSec };
+}
+
 function download(name, value) {
   const a = document.createElement("a");
   const url = URL.createObjectURL(
-    new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }),
+    new Blob([typeof value === "string" ? value : JSON.stringify(value, null, 2)], { type: "application/json" }),
   );
   a.href = url;
   a.download = name + ".json";
@@ -625,9 +678,30 @@ export async function renderPlaying(ui) {
       notice("本集已校准，可撤销");
     });
   }
+  let recap = null;
+  const relay = button("导出接力包", guard(async () => {
+    relay.disabled = true;
+    try {
+      const pack = await call("handoff");
+      const label = info.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").slice(0, 42);
+      download("弹幕接力-" + label + "-" + clock(pack.time).replace(":", "分") + "秒", pack.json);
+      notice("已生成 " + clock(pack.time) + " 的接力包 · " + pack.count.toLocaleString("zh-CN") + " 条");
+    } finally {
+      relay.disabled = false;
+    }
+  }), "accent");
+  relay.title = "把本集已过滤的弹幕、校准和当前进度保存为 JSON，可在另一台设备导入";
+  const recent = button("刚才 30 秒", () => {
+    field.value = "";
+    recap = {};
+    page = 0;
+    update();
+  });
+  recent.title = "固定最近 30 秒的弹幕列表，视频继续播放";
   const follow = button(
     "跟随",
     () => {
+      recap = null;
       field.value = "";
       page = 0;
       update();
@@ -637,12 +711,25 @@ export async function renderPlaying(ui) {
   const update = guard(async () => {
     if (!active()) return;
     const token = ++serial;
-    const response = await send({ action: "near", q: field.value.trim(), page });
+    recent.setAttribute("aria-pressed", String(!!recap));
+    follow.setAttribute("aria-pressed", String(!recap && !field.value.trim()));
+    const response = recap
+      ? await call("recap", { end: recap.end, page })
+      : await send({ action: "near", q: field.value.trim(), page });
     if (!active() || serial !== token) return;
     if (response?.key !== key) return route(2);
     const { rows: comments, start, total } = response;
     pager.replaceChildren();
-    if (field.value.trim()) {
+    if (recap) {
+      recap.end = response.end;
+      page = response.current;
+      const prev = button("更早", () => { page++; update(); });
+      const next = button("更晚", () => { page--; update(); });
+      prev.disabled = page >= response.last;
+      next.disabled = !page;
+      pager.append(line(el("span", "", clock(start) + " – " + clock(response.end) +
+        (total ? " · " + total + " 条" : " · 暂无弹幕")), ...(response.last ? [prev, next] : [])));
+    } else if (field.value.trim()) {
       const prev = button("前一组", () => {
           page--;
           update();
@@ -666,7 +753,7 @@ export async function renderPlaying(ui) {
       );
     }
     rows.replaceChildren(
-      ...comments.map(([t, str, on]) => {
+      ...comments.map(([t, str, on, actual]) => {
         const added = info.stars.some((x) => x.t === t && x.text === str);
         const star = button(
           added ? "★" : "☆",
@@ -695,7 +782,7 @@ export async function renderPlaying(ui) {
         );
         block.title = { global: "全局屏蔽", episode: "仅本集屏蔽", season: "本季屏蔽" }[scope];
         return line(
-          seek(t),
+          actual == null ? seek(t) : button(clock(actual), action("seekVideo", { at: actual }), "muted"),
           el("span", on ? "activeText" : "", str),
           star,
           button(
@@ -710,24 +797,30 @@ export async function renderPlaying(ui) {
   });
   const shift = (delta) =>
     button((delta > 0 ? "+" : "") + delta + " 秒", action("shift", { delta }));
+  const modes = line(follow, recent);
+  modes.classList.add("playmodes");
+  const quick = line(modes, relay);
+  quick.classList.add("playquick");
   display(
     line(title, hide, stop),
     line(shift(-0.5), timing, shift(0.5), button("撤销校准", action("undoTime"))),
     calibrator,
     marks,
     rules,
-    line(field, follow),
+    quick,
+    line(field),
     pager,
     rows,
   );
   redraw();
   field.oninput = () => {
+    recap = null;
     page = 0;
     update();
   };
   await update();
   const interval = setInterval(() => {
     if (!active() || !host.isConnected) return clearInterval(interval);
-    if (!field.value && !rows.matches(":hover") && !rows.matches(":focus-within")) update();
+    if (!recap && !field.value && !rows.matches(":hover") && !rows.matches(":focus-within")) update();
   }, 1050);
 }

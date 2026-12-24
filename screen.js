@@ -4,6 +4,8 @@ import {
   blockedBy,
   scopeKeys,
   nearLines,
+  recapLines,
+  makeHandoff,
   ruleWords,
   commentTime,
   videoTime,
@@ -236,7 +238,10 @@ export function attach() {
     clearChoice();
     const id = args.key || (await rpc("cache", args));
     const entry = await rpc("get", { key: id });
-    const key = safeId(location.origin, entry.meta.source, entry.meta.show.id);
+    // A handoff already carries calibrated times. Keep other local shows' offsets out.
+    const showKey = entry.meta.source === "local" && entry.meta.resumeSec != null
+      ? ["relay", entry.meta.show.title] : entry.meta.show.id;
+    const key = safeId(location.origin, entry.meta.source, showKey);
     const timingKey = safeId(key, id, Number.isFinite(v.duration) ? Math.round(v.duration) : 0);
     const data = await chrome.storage.local.get([
       key,
@@ -246,6 +251,13 @@ export function attach() {
     const config = await preferences();
     if (my !== ticket || v !== primary() || url !== v.currentSrc)
       throw Error("视频或选择已变更，本次装填取消");
+    if (args.resume === true) {
+      const pos = entry.meta.resumeSec;
+      if (entry.meta.source !== "local" || args.mode !== "replace" ||
+          !Number.isFinite(pos) || pos <= 0 || !Number.isFinite(v.duration) || pos >= v.duration)
+        throw Error("接力进度不在当前视频内，请检查分集或点标题只加载弹幕");
+      v.currentTime = pos;
+    }
     if (meta && video === v && ["join", "overlay"].includes(args.mode)) {
       raw = mix(raw, entry.lines, args.mode === "join" ? (args.joinAt ?? v.currentTime) : null);
       combination.push({
@@ -321,6 +333,14 @@ export function attach() {
       keys = scopeKeys(meta);
     const stars = scoped[keys.stars] || [];
     switch (m.action) {
+      case "handoff":
+      case "recap": {
+        if (video !== v || !video.isConnected || video.currentSrc !== src)
+          throw Error("视频已切换，请重新打开面板");
+        if (m.action === "handoff") return makeHandoff(meta, clean, map, t);
+        const end = Number.isFinite(m.end) ? Math.max(0, Math.min(m.end, t)) : t;
+        return { ...recapLines(clean, map, end, m.page), key: meta.key };
+      }
       case "now":
         return {
           ...meta,
